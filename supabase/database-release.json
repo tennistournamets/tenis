@@ -249,7 +249,9 @@
     },
     {
       "path": "supabase/migrations/20261114191057_latvian_locale.sql",
-      "sha256": "c4180cae7d6dac61b1bbbe27370048aede63a40a63eb6c5279521f388419db92"
+      "sha256": "c4180cae7d6dac61b1bbbe27370048aede63a40a63eb6c5279521f388419db92",
+      "tenisAppliedVersion": "20261114191057",
+      "tenisNote": "Applied 2026-12-04 with supabase db push --db-url (session pooler) after logical backup (tenis-public-20261204-2022-pre-latvian-locale.dump + migrations journal export); notify_locale and request_locale() accept lv."
     }
   ],
   "baseline": {
