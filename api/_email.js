@@ -86,7 +86,9 @@ export function buildEmail(row, origin) {
     time: matchTime(row.scheduled_at, locale, row.time_zone),
     court: row.court_name ? copy.court(row.court_name) : '',
   }
-  const pageUrl = `${origin}/tournaments/${encodeURIComponent(row.tournament_slug)}?utm_source=email&utm_medium=notification&utm_campaign=${row.kind}`
+  // The tournament page opens in the email's language on a first visit, like shared links (?lang=).
+  const lang = locale === DEFAULT_LOCALE ? '' : `lang=${locale}&`
+  const pageUrl = `${origin}/tournaments/${encodeURIComponent(row.tournament_slug)}?${lang}utm_source=email&utm_medium=notification&utm_campaign=${row.kind}`
   const homeUrl = `${origin}${landingPath(locale)}?utm_source=email&utm_medium=notification&utm_campaign=growth`
   const privacyUrl = `${origin}${legalPath(locale, 'privacy')}`
   const subject = kind.subject(tournament)
