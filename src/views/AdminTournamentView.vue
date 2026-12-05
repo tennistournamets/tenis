@@ -66,7 +66,7 @@ import { supabase } from '../lib/supabase'
 import { createSnapshotRefresh, subscribeTournament } from '../lib/tournamentSync'
 import { readAdminTournamentSnapshot } from '../lib/tournamentRepository'
 import { indexEntries, groupSetsByMatch, indexLiveScores, buildGroupsView } from '../lib/tournamentProjections'
-import { storedDrawMode, visibleSeedNumbers } from '../lib/seedNumbers'
+import { advancePerGroup, storedDrawMode, visibleSeedNumbers } from '../lib/seedNumbers'
 import CopyTournamentLink from '../components/CopyTournamentLink.vue'
 import AppIcon from '../components/AppIcon.vue'
 import { useAuthStore } from '../stores/auth'
@@ -79,7 +79,7 @@ import { usePageAlerts } from '../lib/pageAlerts'
 import { pluralParams } from '../lib/plural'
 import { bracketPlan, groupAdvanceWarning, groupCountOptions, groupPlan, roundRobinPlan } from '../lib/formatPlan'
 import { isFedMatch, swapDraftSlots } from '../lib/bracketDisplay'
-import { readDrawMode, writeDrawMode } from '../lib/drawModePreference'
+import { effectiveDrawMode, localDrawMode, writeDrawMode } from '../lib/drawModePreference'
 import { drawSummary } from '../lib/drawSeeding'
 import { track } from '../lib/analytics'
 import { advanceOptions, advanceToSend, changesField, effectiveAdvance, groupMatchProgress, groupsError, playoffPreviewItems, rosterMismatch } from '../lib/groupsFlow'
@@ -172,12 +172,20 @@ function acceptTournament(data) {
   if (tournament.value && data.settings_revision < tournament.value.settings_revision) return
   tournament.value = data
 }
-// Remembered per tournament on this device, so a reload keeps a manual draw manual.
-const drawMode = ref(readDrawMode(props.id))
-watch(() => props.id, id => { drawMode.value = readDrawMode(id) })
-watch(drawMode, mode => writeDrawMode(props.id, mode))
+// A pick is remembered per tournament on this device, so a reload keeps a manual draw
+// manual; without one the select follows the mode of the last draw (format_config.draw_mode),
+// so another device or a co-organizer does not redraw a strict bracket at random.
+const drawModeChoice = ref(localDrawMode(props.id))
+watch(() => props.id, id => { drawModeChoice.value = localDrawMode(id) })
+const drawMode = computed({
+  get: () => effectiveDrawMode(drawModeChoice.value, tournament.value?.format_config),
+  set: mode => {
+    drawModeChoice.value = mode
+    writeDrawMode(props.id, mode)
+  },
+})
 // Rearranging a built bracket is its own mode, switched on by a button (or right
-// after a manual draw) — not by the draw-mode select, which resets on reload.
+// after a manual draw) — not by the draw-mode select.
 const arrangeMode = ref(false)
 const bracketEditing = ref(false)
 const localMatches = ref([])
@@ -468,10 +476,13 @@ provide('matchScheduleView', computed(() => ({
   timeZone: timezoneOf(tournament.value),
   draftIds: new Set(draftDiff(schedule.value).changed),
 })))
-// Seed numbers on the bracket cards, the same ones spectators see.
+// Seed numbers on the bracket cards, the same ones spectators see (group playoff:
+// the playoff seeds of the "Start playoff" dialog).
 provide('bracketSeedNumbers', computed(() => visibleSeedNumbers({
   format: tournament.value?.format, entries: entries.value, matches: matches.value,
   drawMode: storedDrawMode(tournament.value?.format_config),
+  groups: groups.value, groupStandings: groupStandings.value, sets: matchSets.value,
+  advance: advancePerGroup(tournament.value?.format_config),
 })))
 function rebuildConfirmText(key) {
   return schedule.value.length ? `${t(key)} ${t('schedule.rebuildLosesSchedule')}` : t(key)

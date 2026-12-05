@@ -28,7 +28,7 @@ import { supabase } from '../lib/supabase'
 import { createSnapshotRefresh, subscribeTournament, subscribeRefreshTriggers } from '../lib/tournamentSync'
 import { createPublicTournamentReader, probeTournamentAccess, readProtectedTournamentSnapshot } from '../lib/tournamentRepository'
 import { indexEntries, groupSetsByMatch, indexLiveScores, buildGroupsView } from '../lib/tournamentProjections'
-import { seedingOrder, storedDrawMode, visibleSeedNumbers } from '../lib/seedNumbers'
+import { advancePerGroup, participantsBySeed, storedDrawMode, visibleSeedNumbers } from '../lib/seedNumbers'
 import { registrationDisplayState, closedReasonKey } from '../lib/registrationRules'
 import { currentPlatform, hasVenue, venueRouteLinks } from '../lib/venue'
 import { effectiveSchedule, timezoneOf } from '../lib/schedule'
@@ -146,9 +146,11 @@ const pendingEntries = computed(() => entries.value.filter((entry) => entry.stat
 const seedNumbers = computed(() => visibleSeedNumbers({
   format: tournament.value?.format, entries: entries.value, matches: matches.value,
   drawMode: storedDrawMode(tournament.value?.format_config),
+  groups: groups.value, groupStandings: groupStandings.value, sets: matchSets.value,
+  advance: advancePerGroup(tournament.value?.format_config),
 }))
 provide('bracketSeedNumbers', seedNumbers)
-const participantRows = computed(() => (seedNumbers.value.size ? seedingOrder(approvedEntries.value) : approvedEntries.value)
+const participantRows = computed(() => (seedNumbers.value.size ? participantsBySeed(approvedEntries.value, seedNumbers.value) : approvedEntries.value)
   .map((entry) => ({ entry, seed: seedNumbers.value.get(entry.id) || null })))
 
 const setsByMatch = computed(() => groupSetsByMatch(matchSets.value))

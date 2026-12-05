@@ -181,3 +181,17 @@ test('translations: every consolation key in all four languages; server codes ma
     for (const locale of ['ru', 'en', 'lt', 'lv']) assert.ok(lookup(locale, `consolation.errors.${code}`), `${locale} ${code}`)
   }
 })
+
+test('a long caption stays on one line: the card keeps its row, the full text is in title', () => {
+  const block = read('src/components/ConsolationMatches.vue')
+  assert.match(block, /<span class="consolation__label" :title="consolationTitle\(match, t\)">\{\{ consolationTitle\(match, t\) \}\}<\/span>/)
+  const rule = block.match(/\.consolation__label \{([^}]*)\}/)?.[1] || ''
+  for (const decl of ['white-space: nowrap', 'overflow: hidden', 'text-overflow: ellipsis', 'min-width: 0']) {
+    assert.ok(rule.includes(decl), decl)
+  }
+  assert.doesNotMatch(rule, /overflow-wrap/, 'no wrapping onto a second line')
+  // The unwrapped text must not widen the item's column (and the card) past its grid cell.
+  assert.match(block, /\.consolation__item \{[^}]*grid-template-columns: minmax\(0, 1fr\)/)
+  // The caption row keeps one height whatever the text, with or without the delete button.
+  assert.match(block, /\.consolation__caption \{[^}]*min-height: 36px/)
+})
