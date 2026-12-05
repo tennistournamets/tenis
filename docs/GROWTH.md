@@ -55,7 +55,7 @@
 2. https://resend.com → аккаунт → Domains → домен (регион Ireland eu-west-1) → DNS-записи у регистратора: TXT `resend._domainkey` (DKIM), CNAME `send` и `rsend` (отправка), TXT `_dmarc` = `v=DMARC1; p=none;` → Verified → API Keys → ключ с правом Sending access. Бесплатно: 3 000 писем в месяц, 100 в день.
 3. Vercel → Environment Variables (Production), **без** префикса `VITE_`:
    - `RESEND_API_KEY` — ключ Resend;
-   - `EMAIL_FROM` — например `Bracketa <turnyrai@ваш-домен>` (домен из шага 2);
+   - `EMAIL_FROM` — `Bracketa <tournaments@ваш-домен>` (домен из шага 2; в Production `Bracketa <tournaments@braketa.top>`). Адрес на подтверждённом домене отдельно не подтверждается. Почтового ящика у него нет (у домена нет MX): ответ на письмо не дойдёт, пока у регистратора не настроена пересылка на этот адрес;
    - `SUPABASE_SERVICE_ROLE_KEY` — Supabase → Project Settings → API Keys → secret key (`sb_secret_…`, лучше отдельный для Vercel);
    - `NOTIFICATIONS_SECRET` — любая длинная случайная строка (`openssl rand -hex 32`).
 4. Секрет в Supabase Vault (сам секрет не попадает ни в SQL, ни в чат; команда копирует его в буфер для шага 3):

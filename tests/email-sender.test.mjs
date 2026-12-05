@@ -54,7 +54,7 @@ function fakeServices({ rows, resendStatus = 200 }) {
   return { calls, fetchImpl }
 }
 
-const env = { VITE_SUPABASE_URL: 'https://ref.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_x', RESEND_API_KEY: 're_x', EMAIL_FROM: 'Bracketa <turnyrai@bracketa.lt>' }
+const env = { VITE_SUPABASE_URL: 'https://ref.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_x', RESEND_API_KEY: 're_x', EMAIL_FROM: 'Bracketa <tournaments@braketa.top>' }
 
 test('a batch sends each claimed row once and reports the result back', async () => {
   const { calls, fetchImpl } = fakeServices({ rows: [row] })
