@@ -11,9 +11,10 @@
 // their mode is read back from the first round (detectDrawMode), which can
 // take a small random draw for a seeded one. Before the draw the organizer's
 // seeding is all there is, so every seed is shown there. Group playoff shows
-// every seed once its playoff exists (the groups were filled by seed, snake).
-// A round robin, the group stage and the padel points formats have no seeded
-// lines: no numbers, consolation cards included.
+// the playoff seeds once its playoff exists: the "No. N" of the "Start
+// playoff" dialog, by group place and results (groupPlayoffSeeds), not the
+// registration seeding. A round robin, the group stage and the padel points
+// formats have no seeded lines: no numbers, consolation cards included.
 import { drawSize, tennisSeedCount } from './drawSeeding.js'
 
 // Stage whose first round holds the drawn lines, by knockout format.
@@ -104,13 +105,101 @@ export function storedDrawMode(formatConfig) {
   return DRAW_MODES.includes(mode) ? mode : null
 }
 
+// x / played as an exact fraction [x, played]; nothing played counts as 0.
+const perMatch = (value, played) => (played > 0 ? [Number(value) || 0, played] : [0, 1])
+const compareFractions = ([a, b], [c, d]) => a * d - c * b
+
+/** Game difference (side A minus side B) of one match, from its sets: a deciding match tie-break counts as one game. */
+function matchGames(matchSets) {
+  let a = 0
+  let b = 0
+  for (const set of matchSets) {
+    if (set.score_kind === 'match_tiebreak') {
+      const ta = Number(set.side_a_tiebreak) || 0
+      const tb = Number(set.side_b_tiebreak) || 0
+      if (ta > tb) a += 1
+      if (tb > ta) b += 1
+    } else {
+      a += Number(set.side_a_games) || 0
+      b += Number(set.side_b_games) || 0
+    }
+  }
+  return a - b
+}
+
+/**
+ * Map entry id → playoff seed of every group playoff qualifier, numbered as
+ * group_playoff_seeding does (the "No. N" of the "Start playoff" dialog): the
+ * first `advance` of each group, by group place, then points, score
+ * difference, game difference and score for, each per match played, then
+ * group order. Game differences come from the finished group matches' sets.
+ */
+export function groupPlayoffSeeds({ groups = [], groupStandings = {}, matches = [], sets = [], advance = 2 } = {}) {
+  const setsByMatch = new Map()
+  for (const set of sets) {
+    if (!setsByMatch.has(set.match_id)) setsByMatch.set(set.match_id, [])
+    setsByMatch.get(set.match_id).push(set)
+  }
+  const gamesDiff = new Map()
+  for (const m of matches) {
+    if (m.stage !== 'group' || m.status !== 'finished' || !m.group_id || !m.side_a_entry_id || !m.side_b_entry_id) continue
+    const diff = matchGames(setsByMatch.get(m.id) || [])
+    gamesDiff.set(m.side_a_entry_id, (gamesDiff.get(m.side_a_entry_id) || 0) + diff)
+    gamesDiff.set(m.side_b_entry_id, (gamesDiff.get(m.side_b_entry_id) || 0) - diff)
+  }
+  const qualifiers = []
+  for (const group of groups) {
+    for (const row of groupStandings?.[group.id] || []) {
+      if (!(row.rank <= advance)) continue
+      const played = Number(row.played) || 0
+      qualifiers.push({
+        id: row.entry_id,
+        rank: row.rank,
+        groupIndex: group.group_index ?? 0,
+        keys: [row.points, row.diff, gamesDiff.get(row.entry_id) || 0, row.score_for].map((value) => perMatch(value, played)),
+      })
+    }
+  }
+  qualifiers.sort((a, b) => a.rank - b.rank
+    || a.keys.reduce((found, key, i) => found || compareFractions(b.keys[i], key), 0)
+    || a.groupIndex - b.groupIndex)
+  return new Map(qualifiers.map((q, index) => [q.id, index + 1]))
+}
+
+/** Players allowed through to the playoff (format_config.advance_per_group, 2 when unset). */
+export function advancePerGroup(formatConfig) {
+  const advance = Number.parseInt(formatConfig?.advance_per_group, 10)
+  return Number.isFinite(advance) ? advance : 2
+}
+
+/**
+ * Approved entries for the participants list: the numbered ones by their
+ * number, then the rest in the seeding order.
+ */
+export function participantsBySeed(entries = [], numbers = new Map()) {
+  const order = seedingOrder(entries)
+  const numbered = order.filter((e) => numbers.has(e.id)).sort((a, b) => numbers.get(a.id) - numbers.get(b.id))
+  return [...numbered, ...order.filter((e) => !numbers.has(e.id))]
+}
+
 /**
  * Map entry id → seed number to show (empty: show none). `drawMode` is the
  * stored mode (storedDrawMode); without it the mode is read from the bracket.
+ * A group playoff numbers its qualifiers from `groups`, `groupStandings`
+ * (group id → standings rows), `sets` and `advance` (groupPlayoffSeeds).
  */
-export function visibleSeedNumbers({ format, entries = [], matches = [], drawMode = null } = {}) {
+export function visibleSeedNumbers({
+  format, entries = [], matches = [], drawMode = null,
+  groups = [], groupStandings = {}, sets = [], advance = 2,
+} = {}) {
   if (!SEEDED_FORMATS.has(format)) return new Map()
-  if (PLAYOFF_STAGE[format] && !matches.some((m) => m.stage === PLAYOFF_STAGE[format])) return new Map()
+  if (PLAYOFF_STAGE[format]) {
+    const stage = PLAYOFF_STAGE[format]
+    if (!matches.some((m) => m.stage === stage)) return new Map()
+    const inPlayoff = new Set(matches.filter((m) => m.stage === stage).flatMap((m) => [m.side_a_entry_id, m.side_b_entry_id]))
+    const seeds = groupPlayoffSeeds({ groups, groupStandings, matches, sets, advance })
+    return new Map([...seeds].filter(([id]) => inPlayoff.has(id)))
+  }
   const order = seedingOrder(entries)
   const seeds = new Map()
   order.forEach((entry, index) => { if (entry.seed_order != null) seeds.set(entry.id, index + 1) })

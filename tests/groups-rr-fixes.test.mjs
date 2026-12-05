@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { createDatabase, asActor, fixture, matches, snapshot, assertDeniedUnchanged, reapplyForwardMigrations } from './helpers/database.mjs'
+import { advancePerGroup, visibleSeedNumbers } from '../src/lib/seedNumbers.js'
 
 let ctx
 before(async () => { ctx = await createDatabase() })
@@ -163,6 +164,34 @@ test('B2: every groups × advance combination seeds by place, gives BYEs to top 
       assert.ok(final.winner_entry_id, `${label}: champion`)
       await drop(t)
     }
+  }
+})
+
+test('seed numbers on the playoff cards are the "No. N" of the "Start playoff" dialog', async () => {
+  const SCORES = [[6, 0], [6, 1], [6, 2], [6, 3], [6, 4], [7, 5], [7, 6]]
+  for (const [count, groupCount, advance] of [[8, 2, 2], [10, 3, 2], [9, 3, 1], [12, 4, 2], [11, 3, 3], [13, 4, 3]]) {
+    const label = `${count} players, ${groupCount} groups, ${advance} through`
+    const t = await fixture(ctx, { format: 'groups_playoff', count })
+    await asActor(ctx, 'owner', 'select generate_groups($1,$2,$3)', [t.id, groupCount, advance])
+    // Varied results: upsets, close and clear scores, groups of different sizes.
+    let lcg = count * 7919 + groupCount
+    const next = () => { lcg = (lcg * 1103515245 + 12345) % 2147483648; return lcg }
+    for (const m of await stage(t, 'group')) {
+      const favourite = favouriteSide(t, m)
+      const side = next() % 4 === 0 ? (favourite === 'a' ? 'b' : 'a') : favourite
+      await saveSets(m, side, SCORES[next() % SCORES.length])
+    }
+    const dialog = new Map((await preview(t)).pairs.flatMap(x => [x.a, x.b]).filter(Boolean).map(x => [x.entry_id, x.seed]))
+    await asActor(ctx, 'owner', 'select generate_group_playoff($1)', [t.id])
+    const { rows: [{ state }] } = await asActor(ctx, 'owner', 'select get_tournament_sync_state($1) state', [t.id])
+    const cards = visibleSeedNumbers({
+      format: state.tournament.format, entries: state.entries, matches: state.matches,
+      groups: state.groups, groupStandings: state.group_standings, sets: state.sets,
+      advance: advancePerGroup(state.tournament.format_config),
+    })
+    assert.equal(cards.size, groupCount * advance, label)
+    assert.deepEqual([...cards].sort((a, b) => a[1] - b[1]), [...dialog].sort((a, b) => a[1] - b[1]), label)
+    await drop(t)
   }
 })
 

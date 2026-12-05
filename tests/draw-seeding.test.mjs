@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { drawSize, drawSummary, tennisSeedCount } from '../src/lib/drawSeeding.js'
-import { readDrawMode, writeDrawMode } from '../src/lib/drawModePreference.js'
+import { effectiveDrawMode, localDrawMode, readDrawMode, writeDrawMode } from '../src/lib/drawModePreference.js'
 import { drawSeedingMessages } from '../src/i18n/drawSeeding.js'
 import { readFileSync } from 'node:fs'
 
@@ -26,6 +26,32 @@ test('the seeded mode is remembered per tournament like the others', () => {
   writeDrawMode('t1', 'bogus', storage)
   assert.equal(readDrawMode('t1', storage), 'seeded')
   assert.equal(readDrawMode('t2', storage), 'auto-random')
+})
+
+test('the select shows the pick on this device, else the mode of the last draw, else random', () => {
+  const store = new Map()
+  const storage = { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }
+  // A clean profile (another device, a co-organizer): nothing picked here.
+  assert.equal(localDrawMode('t1', storage), null)
+  assert.equal(effectiveDrawMode(localDrawMode('t1', storage), { draw_mode: 'manual' }), 'manual')
+  assert.equal(effectiveDrawMode(localDrawMode('t1', storage), { draw_mode: 'seeded', double_gf_reset: true }), 'seeded')
+  // Never drawn, or drawn before the mode was kept: random, as before.
+  for (const config of [null, undefined, {}, { draw_mode: 'bogus' }]) assert.equal(effectiveDrawMode(null, config), 'auto-random')
+  // A pick on this device wins over the stored mode.
+  writeDrawMode('t1', 'seeded', storage)
+  assert.equal(effectiveDrawMode(localDrawMode('t1', storage), { draw_mode: 'manual' }), 'seeded')
+  assert.equal(effectiveDrawMode('bogus', { draw_mode: 'manual' }), 'manual')
+  // Broken storage reads as no pick.
+  const broken = { getItem() { throw new Error('blocked') } }
+  assert.equal(localDrawMode('t1', broken), null)
+  assert.equal(effectiveDrawMode(localDrawMode('t1', broken), { draw_mode: 'manual' }), 'manual')
+})
+
+test('the admin page remembers only a pick, not the mode it read from the tournament', () => {
+  const src = readFileSync(new URL('../src/views/AdminTournamentView.vue', import.meta.url), 'utf8')
+  assert.match(src, /effectiveDrawMode\(drawModeChoice\.value, tournament\.value\?\.format_config\)/)
+  assert.doesNotMatch(src, /watch\(drawMode, /, 'no write on every change of the shown mode')
+  assert.match(src, /set: mode => \{\s*drawModeChoice\.value = mode\s*writeDrawMode\(props\.id, mode\)/)
 })
 
 test('draw texts exist in RU, EN, LT and LV', () => {

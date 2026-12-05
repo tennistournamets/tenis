@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DRAW_MODES, detectDrawMode, seedPositions, seedingOrder, storedDrawMode, visibleSeedNumbers } from '../src/lib/seedNumbers.js'
+import { DRAW_MODES, advancePerGroup, detectDrawMode, groupPlayoffSeeds, participantsBySeed, seedPositions, seedingOrder, storedDrawMode, visibleSeedNumbers } from '../src/lib/seedNumbers.js'
 
 // Approved entries e1…eN seeded 1…N (unseeded ones get seed_order null).
 const field = (n, { unseeded = [] } = {}) => Array.from({ length: n }, (_, i) => ({
@@ -95,11 +95,96 @@ test('double elimination reads the upper bracket; BYEs and unseeded entries get 
   assert.equal(numbers.has('e6'), false, 'no seed_order, no number')
 })
 
-test('before the draw and in a group playoff every seed is shown, whatever was stored', () => {
+test('before the draw every seed is shown, whatever was stored', () => {
   const entries = field(5)
   assert.deepEqual(shown(visibleSeedNumbers({ format: 'single_elimination', entries, matches: [], drawMode: 'auto-random' })), [1, 2, 3, 4, 5])
-  assert.deepEqual(shown(visibleSeedNumbers({ format: 'groups_playoff', entries, matches: firstRound(RANDOM_8, 'winners'), drawMode: 'auto-random' })), [1, 2, 3, 4, 5])
   assert.equal(visibleSeedNumbers({ format: 'single_elimination', entries: field(4, { unseeded: [1, 2, 3, 4] }), matches: [] }).size, 0, 'nobody seeded')
+})
+
+// Group playoff of eight: groups A (e1, e3, e5, e7) and B (e2, e4, e6, e8), two
+// through from each. Standings rows as get_standings returns them.
+const GROUPS = [{ id: 'gA', group_index: 0 }, { id: 'gB', group_index: 1 }]
+const standing = (entry_id, rank, { played = 3, points = 0, diff = 0, score_for = 0 } = {}) => ({ entry_id, rank, played, points, diff, score_for })
+const groupMatch = (id, group_id, a, b) => ({ id, stage: 'group', status: 'finished', group_id, round_number: 1, match_number: 1, side_a_entry_id: a, side_b_entry_id: b })
+const set = (match_id, a, b, extra = {}) => ({ match_id, side_a_games: a, side_b_games: b, score_kind: 'set', ...extra })
+
+test('group playoff: the cards number the playoff seeds of the "Start playoff" dialog, not the registration', () => {
+  // Registration seeds e1…e8; e3 wins group A, e4 wins group B more clearly (more points per match).
+  const entries = field(8)
+  const groupStandings = {
+    gA: [standing('e3', 1, { points: 2, diff: 2, score_for: 5 }), standing('e1', 2, { points: 2, diff: 1 }), standing('e5', 3), standing('e7', 4)],
+    gB: [standing('e4', 1, { points: 3, diff: 6, score_for: 6 }), standing('e2', 2, { points: 1, diff: -1 }), standing('e6', 3), standing('e8', 4)],
+  }
+  // The playoff as generate_group_playoff lays it out: 1 v 4, 2 v 3 (crossed groups).
+  const playoff = [
+    { stage: 'winners', round_number: 1, match_number: 1, side_a_entry_id: 'e4', side_b_entry_id: 'e2' },
+    { stage: 'winners', round_number: 1, match_number: 2, side_a_entry_id: 'e3', side_b_entry_id: 'e1' },
+  ]
+  const numbers = visibleSeedNumbers({ format: 'groups_playoff', entries, matches: playoff, groups: GROUPS, groupStandings })
+  assert.deepEqual([...numbers], [['e4', 1], ['e3', 2], ['e1', 3], ['e2', 4]], 'winners first, then runners-up, each by results')
+  assert.equal(numbers.has('e5'), false, 'not through: no number')
+  // A consolation card of a player out of the playoff shows nothing; of a qualifier, the playoff seed.
+  assert.equal(numbers.get('e1'), 3)
+  // Before the playoff the group stage has no numbers.
+  assert.equal(visibleSeedNumbers({ format: 'groups_playoff', entries, matches: [], groups: GROUPS, groupStandings }).size, 0)
+})
+
+test('groupPlayoffSeeds: per-match values, then game difference from the sets, then group order', () => {
+  const groups = [{ id: 'gA', group_index: 0 }, { id: 'gB', group_index: 1 }, { id: 'gC', group_index: 2 }]
+  // Winners: a1 two wins of two (points 2/2), b1 two of three (2/3), c1 three of three (3/3 = 2/2 = 1).
+  // a1 and c1 tie on points and difference per match; c1 has the better game difference per match.
+  const groupStandings = {
+    gA: [standing('a1', 1, { played: 2, points: 2, diff: 4, score_for: 4 }), standing('a2', 2, { played: 2, points: 0, diff: 0, score_for: 2 })],
+    gB: [standing('b1', 1, { played: 3, points: 2, diff: 6, score_for: 6 }), standing('b2', 2, { played: 3, points: 0, diff: 0, score_for: 3 })],
+    gC: [standing('c1', 1, { played: 3, points: 3, diff: 6, score_for: 6 }), standing('c2', 2, { played: 3, points: 0, diff: 0, score_for: 3 })],
+  }
+  const matches = [
+    groupMatch('mA', 'gA', 'a1', 'x'), // a1 +6 games in 2 matches: 3 per match
+    groupMatch('mC', 'gC', 'x', 'c1'), // c1 +12 games in 3 matches: 4 per match
+    { ...groupMatch('mU', 'gA', 'a1', 'x'), status: 'ready' }, // not finished: not counted
+    { ...groupMatch('mW', null, 'a1', 'c1'), stage: 'winners' }, // playoff: not counted
+  ]
+  const sets = [
+    set('mA', 6, 3), set('mA', 6, 3),
+    set('mC', 0, 6), set('mC', 0, 6),
+    set('mU', 6, 0), set('mW', 0, 6),
+  ]
+  const seeds = groupPlayoffSeeds({ groups, groupStandings, matches, sets, advance: 2 })
+  // Runners-up are level on everything: group order decides among them.
+  assert.deepEqual([...seeds.keys()], ['c1', 'a1', 'b1', 'a2', 'b2', 'c2'])
+  assert.deepEqual([...groupPlayoffSeeds({ groups, groupStandings, advance: 1 }).keys()], ['a1', 'c1', 'b1'], 'without sets a1 and c1 tie: group order')
+})
+
+test('groupPlayoffSeeds: a deciding match tie-break counts one game; nothing played counts as zero', () => {
+  const groups = [{ id: 'gA', group_index: 0 }, { id: 'gB', group_index: 1 }]
+  const groupStandings = {
+    gA: [standing('a1', 1, { played: 1, points: 1, diff: 1, score_for: 2 })],
+    gB: [standing('b1', 1, { played: 1, points: 1, diff: 1, score_for: 2 }), standing('b0', 2, { played: 0 })],
+  }
+  const matches = [groupMatch('mA', 'gA', 'a1', 'x'), groupMatch('mB', 'gB', 'b1', 'y')]
+  const sets = [
+    // a1: 6:4 4:6 [10:8] → 11:10 = +1; b1: 6:4 4:6 7:6 → 17:16 = +1. Level on everything: group order.
+    set('mA', 6, 4), set('mA', 4, 6), set('mA', null, null, { score_kind: 'match_tiebreak', side_a_tiebreak: 10, side_b_tiebreak: 8 }),
+    set('mB', 6, 4), set('mB', 4, 6), set('mB', 7, 6),
+  ]
+  assert.deepEqual([...groupPlayoffSeeds({ groups, groupStandings, matches, sets, advance: 2 })], [['a1', 1], ['b1', 2], ['b0', 3]])
+  // The match tie-break stays one game; b1 winning its third set 7:5 instead (+2) goes ahead.
+  const wider = sets.map(s => (s.match_id === 'mB' && s.side_a_games === 7 ? { ...s, side_b_games: 5 } : s))
+  assert.deepEqual([...groupPlayoffSeeds({ groups, groupStandings, matches, sets: wider, advance: 2 }).keys()], ['b1', 'a1', 'b0'])
+})
+
+test('advancePerGroup reads format_config like the server (2 when unset)', () => {
+  assert.equal(advancePerGroup(null), 2)
+  assert.equal(advancePerGroup({}), 2)
+  assert.equal(advancePerGroup({ advance_per_group: 3 }), 3)
+  assert.equal(advancePerGroup({ advance_per_group: '1' }), 1)
+})
+
+test('participantsBySeed: numbered entries by their number, then the rest in the seeding order', () => {
+  const entries = field(5)
+  assert.deepEqual(participantsBySeed(entries, new Map([['e4', 1], ['e2', 2]])).map(e => e.id), ['e4', 'e2', 'e1', 'e3', 'e5'])
+  // A strict or tennis draw numbers by the seeding order: the list stays in it.
+  assert.deepEqual(participantsBySeed(entries, new Map([['e1', 1], ['e2', 2]])).map(e => e.id), ['e1', 'e2', 'e3', 'e4', 'e5'])
 })
 
 test('no seed numbers without seeded lines: round robin, group stage, points formats', () => {

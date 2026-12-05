@@ -50,7 +50,7 @@ const showHint = computed(() => props.canAdd && !props.matches.length)
     <ul v-if="matches.length" class="consolation__grid">
       <li v-for="match in matches" :key="match.id" class="consolation__item">
         <div class="consolation__caption">
-          <span class="consolation__label">{{ consolationTitle(match, t) }}</span>
+          <span class="consolation__label" :title="consolationTitle(match, t)">{{ consolationTitle(match, t) }}</span>
           <button
             v-if="deletable(match)"
             class="btn btn--ghost btn--sm consolation__delete"
@@ -89,8 +89,19 @@ const showHint = computed(() => props.canAdd && !props.matches.length)
   padding: 0;
   list-style: none;
 }
-.consolation__item { display: grid; gap: 6px; align-content: start; min-width: 0; }
+/* minmax(0, 1fr): a long one-line caption does not widen the column past its cell. */
+.consolation__item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; min-width: 0; }
 .consolation__caption { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 36px; }
-.consolation__label { font-size: 0.8125rem; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; }
+/* One line whatever the caption (up to 60 characters): the cards of a row start level; the full text is in title. */
+.consolation__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .consolation__delete { flex: none; }
 </style>
