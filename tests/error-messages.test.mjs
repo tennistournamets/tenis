@@ -66,6 +66,12 @@ test('message codes map through their namespaces and new keys work without a tab
   // A code another stream raises straight from SQL is translated once its text exists.
   const t = makeT('ru')
   assert.equal(errorMessage('nextStep.label', t), lookup('ru', 'nextStep.label'))
+  // set_double_elim_final_reset on another format: its own text, not the generic error.
+  for (const locale of LOCALES) {
+    const text = lookup(locale, 'drafts.finalResetDoubleElimOnly')
+    assert.equal(typeof text, 'string', locale)
+    assert.equal(errorMessage('drafts.finalResetDoubleElimOnly', makeT(locale), 'errors.generic'), text, locale)
+  }
 })
 
 test('unknown and empty errors fall back to translated text', t => {

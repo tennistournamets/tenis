@@ -19,6 +19,11 @@ const spaceHeld = ref(false)
 const autoFit = ref(true)
 // 'readable' keeps cards legible on phones (pan to see the rest); 'all' shows everything.
 const fitMode = ref('readable')
+// Outside fullscreen the canvas is as tall as the fitted bracket: the content keeps
+// its unscaled layout box under the CSS transform, so without a set height the
+// canvas stays as tall as the bracket at 100 % and leaves empty bands after a fit.
+// Zoom and pan keep the last fitted height.
+const fitHeight = ref(0)
 
 const MIN_SCALE = 0.1
 const MAX_SCALE = 3
@@ -92,14 +97,45 @@ function fitToView(mode = fitMode.value) {
   if (!container || !content) return
 
   const cRect = container.getBoundingClientRect()
+  // Fullscreen has a fixed height to fit into; on the page the height follows the fit.
+  const freeHeight = !isFullscreen.value
   const next = fitTransform({ width: cRect.width, height: cRect.height },
-    { width: content.scrollWidth, height: content.scrollHeight }, { mode: typeof mode === 'string' ? mode : fitMode.value, minScale: MIN_SCALE })
+    { width: content.scrollWidth, height: content.scrollHeight },
+    {
+      mode: typeof mode === 'string' ? mode : fitMode.value,
+      minScale: MIN_SCALE,
+      freeHeight,
+      minHeight: freeHeight ? parseFloat(getComputedStyle(container).minHeight) || 0 : 0,
+    })
   if (!next) return
+  let ty = next.translateY
+  if (freeHeight) {
+    const height = steadyHeight(next.height, cRect.width)
+    ty += (height - next.height) / 2
+    fitHeight.value = height
+  }
   scale.value = next.scale
   translateX.value = next.translateX
-  translateY.value = next.translateY
+  translateY.value = ty
   autoFit.value = true
   emitTransform()
+}
+
+// The fitted height follows the width, and the width can follow the height when the
+// page scrollbar comes and goes. Widths alternating by a scrollbar within a second
+// mean that loop: keep the taller height so the resize observer settles.
+const SCROLLBAR_MAX = 24
+let recentFits = []
+function steadyHeight(height, width) {
+  const now = Date.now()
+  recentFits = recentFits.filter((fit) => now - fit.at < 1000)
+  const [before, last] = recentFits.slice(-2)
+  const flipping = before && last
+    && Math.abs(before.width - width) < 1 && Math.abs(last.width - width) <= SCROLLBAR_MAX
+    && Math.abs(before.height - height) <= 1 && Math.abs(last.height - height) > 1
+  if (flipping) height = Math.max(height, last.height)
+  recentFits.push({ height, width, at: now })
+  return height
 }
 
 function fitAll() {
@@ -337,6 +373,7 @@ defineExpose({ fitToView, resetView, scale, translateX, translateY })
       'infinite-canvas--fullscreen': isFullscreen,
       'infinite-canvas--pseudo-fullscreen': pseudoFullscreen,
     }"
+    :style="fitHeight && !isFullscreen ? { height: `${fitHeight}px` } : undefined"
     @wheel="onWheel"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"

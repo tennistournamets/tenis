@@ -510,6 +510,16 @@ watch(step, (next, prev) => { if (draftReady.value && next === prev + 1) track('
           <TennisRulesSettings v-model="form.scoring_config" id-prefix="create-tennis" :disabled="saving" variant="plain" />
         </section>
 
+        <section v-if="form.format === 'double_elimination'" class="wizard__group">
+          <label class="wizard__toggle">
+            <input v-model="form.double_gf_reset" type="checkbox" aria-describedby="create-final-reset-hint" />
+            <span class="wizard__toggle-body">
+              <span class="wizard__toggle-title">{{ t('admin.finalReset') }}</span>
+              <span id="create-final-reset-hint" class="wizard__toggle-hint">{{ t('admin.finalResetHint') }}</span>
+            </span>
+          </label>
+        </section>
+
         <section v-if="individualFormat" class="wizard__group">
           <p class="muted">{{ t('pointsFormat.individualHint') }}</p>
         </section>
@@ -552,6 +562,7 @@ watch(step, (next, prev) => { if (draftReady.value && next === prev + 1) track('
             <span class="wizard__recap-name">{{ form.name || t('admin.wizardUntitled') }}</span>
             <span class="wizard__recap-meta">{{ previewMeta }}</span>
             <span v-if="form.sport === 'tennis'" class="wizard__recap-rules">{{ tennisRulesSummary(form.scoring_config, t) }}</span>
+            <span v-if="form.format === 'double_elimination' && form.double_gf_reset" class="wizard__recap-rules">{{ t('admin.finalReset') }}</span>
             <span class="wizard__recap-rules">{{ recapRegistration }}</span>
             <span class="wizard__recap-rules wizard__recap-link">{{ recapLink }}</span>
           </div>

@@ -32,7 +32,9 @@ function settingsFields(data) {
     venue_address: data.venue_address || '', venue_lat: data.venue_lat ?? null, venue_lng: data.venue_lng ?? null,
     ...registrationDraftFields(data),
     schedule_min_rest: data.schedule_config?.min_rest_minutes == null ? '' : String(data.schedule_config.min_rest_minutes),
-    schedule_timezone: data.schedule_config?.timezone || '' }
+    schedule_timezone: data.schedule_config?.timezone || '',
+    // Double elimination: second final "if necessary" (format_config, saved by its own RPC).
+    double_gf_reset: data.format_config?.double_gf_reset === true }
 }
 const settingsDraft = useFormDraft(settingsFields(props.tournament))
 const settingsForm = settingsDraft.form
@@ -86,6 +88,7 @@ const isPadel = computed(() => props.tournament.sport === 'padel')
 // Points formats: the two scores of a match add up to points_per_match.
 const pointsFormat = computed(() => isPointsFormat(props.tournament.format))
 const individualFormat = computed(() => isIndividualFormat(props.tournament.format))
+const isDoubleElim = computed(() => props.tournament.format === 'double_elimination')
 const pointsOptions = computed(() => {
   const current = pointsTarget(props.tournament)
   const list = pointsTargetOptions(props.tournament.format)
@@ -127,6 +130,7 @@ const sectionMeta = computed(() => {
       sportCfg.value.supportsSetFormat && f.set_format && !pointsFormat.value ? t('format.' + f.set_format) : '',
       isPadel.value && !pointsFormat.value ? t(padelTiebreak.value === 10 ? 'admin.tiebreakTo10' : 'admin.tiebreakTo7') : '',
       pointsFormat.value ? t('pointsFormat.target', { n: pointsPerMatch.value }) : '',
+      isDoubleElim.value && f.double_gf_reset ? t('admin.finalReset') : '',
     ),
     rules: props.tournament.sport === 'tennis' ? tennisRulesSummary(f.scoring_config, t) : '',
     access: joinMeta(t('tournament.' + f.status), t('access.visibility.' + f.visibility)),
@@ -195,7 +199,14 @@ async function saveTournamentSettings() {
   settingsError.value = ''
   try {
     if (categoryChanged && props.matches.length && !(await confirmDialog(t('drafts.categoryReset'), { danger: true }))) return
-    const { slug, ...patch } = submitted
+    const { slug, double_gf_reset: finalReset, ...patch } = submitted
+    if (isDoubleElim.value && finalReset !== settingsDraft.baseline.value.double_gf_reset) {
+      const { data: gf, error: gfError } = await supabase.rpc('set_double_elim_final_reset', {
+        p_tournament_id: props.tournament.id, p_enabled: Boolean(finalReset), p_expected_revision: revision,
+      })
+      if (gfError) throw gfError
+      revision = gf.settings_revision
+    }
     if (newPassword) {
       const { data: pw, error: pwError } = await supabase.rpc('set_tournament_password', {
         p_tournament_id: props.tournament.id, p_password: newPassword, p_expected_revision: revision,
@@ -394,6 +405,13 @@ async function saveTournamentSettings() {
           <input v-model="settingsForm.doubles_pairing_mode" type="checkbox" true-value="pick_random" false-value="pre_agreed" :disabled="structureDisabled" />
           {{ t('admin.pickRandomPairs') }}
         </label>
+        <template v-if="isDoubleElim">
+          <label class="checkbox-row" for="adm-final-reset">
+            <input id="adm-final-reset" v-model="settingsForm.double_gf_reset" type="checkbox" :disabled="structureDisabled" aria-describedby="adm-final-reset-hint" />
+            {{ t('admin.finalReset') }}
+          </label>
+          <p id="adm-final-reset-hint" class="field-hint">{{ t('admin.finalResetHint') }}</p>
+        </template>
       </div>
     </details>
     <!-- Правила счёта -->

@@ -2687,6 +2687,8 @@ html.ic-pseudo-fullscreen-open body {
   will-change: transform;
   position: relative;
   display: inline-block;
+  /* Top of the canvas, not the text baseline: the fit centres from offset 0. */
+  vertical-align: top;
 }
 
 .infinite-canvas__toolbar {

@@ -30,6 +30,8 @@ export function defaultCreateForm() {
     doubles_pairing_random: false,
     // Groups + playoff: how many leave each group; checked against the group sizes when groups are drawn.
     advance_per_group: 2,
+    // Double elimination: a second final when the lower-bracket finalist wins the first one.
+    double_gf_reset: true,
     // Padel points formats: the two scores of a match add up to this total.
     points_per_match: 24,
     ...registrationDraftFields({}),
@@ -48,6 +50,13 @@ export function createChoices(form) {
   return { cfg, category, points, individual, pairingMode, gender }
 }
 
+/** format_config of a new tournament: group advancement, the second double-elimination final. */
+export function formatConfig(form) {
+  if (form.format === 'groups_playoff') return { advance_per_group: Number(form.advance_per_group) || 2 }
+  if (form.format === 'double_elimination') return { double_gf_reset: form.double_gf_reset !== false }
+  return {}
+}
+
 /** Arguments of create_tournament for a form and its address (slug). */
 export function createPayload(form, slug) {
   const { cfg, category, points, pairingMode, gender } = createChoices(form)
@@ -61,7 +70,7 @@ export function createPayload(form, slug) {
     p_set_format: cfg.supportsSetFormat && !points ? form.set_format : null,
     p_is_public: form.visibility !== 'private',
     p_doubles_pairing_mode: category === 'doubles' && cfg.supportsDoublesPairing ? pairingMode : null,
-    p_format_config: form.format === 'groups_playoff' ? { advance_per_group: Number(form.advance_per_group) || 2 } : {},
+    p_format_config: formatConfig(form),
     p_scoring_config: points
       ? { points_per_match: Number(form.points_per_match), gender }
       : form.sport === 'tennis'

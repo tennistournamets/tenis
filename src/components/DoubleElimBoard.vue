@@ -17,6 +17,8 @@ const props = defineProps({
   canSchedule: { type: Boolean, default: false },
   // Manual draw: players are rearranged in the first upper-bracket round only.
   editableSlots: { type: Boolean, default: false },
+  // format_config.double_gf_reset: a second final if the lower-bracket finalist wins the first.
+  finalReset: { type: Boolean, default: false },
 })
 const emit = defineEmits(['view-live', 'swap-slots', 'edit-stream', 'edit-schedule'])
 const { t } = useI18n()
@@ -26,7 +28,20 @@ const boardId = useId()
 
 const winners = computed(() => props.matches.filter((m) => m.stage === 'winners'))
 const losers = computed(() => props.matches.filter((m) => m.stage === 'losers'))
-const grandFinal = computed(() => props.matches.filter((m) => m.stage === 'grand_final'))
+const grandFinal = computed(() => props.matches
+  .filter((m) => m.stage === 'grand_final')
+  .sort((a, b) => a.round_number - b.round_number || a.match_number - b.match_number))
+// The first final links to the second one (it is created only when needed);
+// shown side by side, "Final" then "Final 2", not as a two-round tree.
+const grandFinalBoard = computed(() => grandFinal.value.map((m) => (m.next_match_id ? { ...m, next_match_id: null, next_slot: null } : m)))
+// The second final before it exists: 'pending' until the first final is
+// decided, 'not-needed' once the upper-bracket finalist has won it.
+const resetNote = computed(() => {
+  const first = grandFinal.value.find((m) => m.round_number === 1)
+  if (!props.finalReset || !first || grandFinal.value.some((m) => m.round_number > 1)) return null
+  const upperWon = first.status === 'finished' && first.winner_entry_id && first.winner_entry_id === first.side_a_entry_id
+  return upperWon ? 'not-needed' : 'pending'
+})
 // A slot no match feeds any more (its feeder was a BYE or was dropped) will
 // stay empty: the entrant there gets a free pass, so show it as a BYE.
 const byeSlots = computed(() => {
@@ -124,7 +139,7 @@ watch(panels, (next) => {
       <div class="de-panel__canvas">
         <BracketBoard
           :bye-slots="byeSlots"
-          :matches="grandFinal"
+          :matches="grandFinalBoard"
           :sets-by-match="setsByMatch"
           :entries-map="entriesMap"
           :live-scores-by-match="liveScoresByMatch"
@@ -136,6 +151,10 @@ watch(panels, (next) => {
           @view-live="emit('view-live', $event)"
         />
       </div>
+      <p v-if="resetNote" class="de-reset" :class="{ 'de-reset--off': resetNote === 'not-needed' }">
+        <span class="de-reset__title">{{ t('admin.finalResetIfNeeded') }}</span>
+        <span class="de-reset__text">{{ t(resetNote === 'not-needed' ? 'admin.finalResetNotNeeded' : 'admin.finalResetPending') }}</span>
+      </p>
     </section>
   </div>
 </template>
@@ -160,11 +179,6 @@ watch(panels, (next) => {
 .de-tabs button.active { color: var(--text); background: var(--surface); box-shadow: 0 3px 12px rgb(15 23 42 / 8%); }
 .de-tabs b { min-width: 25px; height: 25px; display: grid; place-items: center; border-radius: 8px; color: var(--primary); background: var(--primary-muted); font-size: .75rem; }
 
-@media (max-width: 720px) {
-  .de-panel__head { display: none; }
-  .de-panel__canvas :deep(.infinite-canvas) { min-height: min(62vh, 520px); }
-}
-
 .de-panel__head {
   display: flex;
   align-items: center;
@@ -186,5 +200,42 @@ watch(panels, (next) => {
 
 .de-panel--gf .de-panel__canvas :deep(.infinite-canvas) {
   min-height: 240px;
+}
+
+/* "Final" and "Final 2" side by side: captions on one line, cards aligned at the top,
+   whatever lines (schedule, sets) one card has and the other has not. */
+.de-panel--gf .de-panel__canvas :deep(.bracket-columns) {
+  align-items: flex-start;
+}
+
+/* Phones: one panel at a time under the tabs, so the upper and lower brackets get
+   most of the screen. After the base rules: same specificity, so order decides
+   (the final keeps its 240px through the more specific rule above). */
+@media (max-width: 720px) {
+  .de-panel__head { display: none; }
+  .de-panel__canvas :deep(.infinite-canvas) { min-height: min(62vh, 520px); }
+}
+
+/* The second final "if necessary", before it is played: a dashed note, struck through when not needed. */
+.de-reset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0;
+  padding: var(--space-3, 12px) var(--space-4, 16px);
+  border-top: 1px dashed var(--border);
+  color: var(--text-muted);
+  font-size: .85rem;
+}
+
+.de-reset__title {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.de-reset--off .de-reset__title {
+  color: var(--text-muted);
+  text-decoration: line-through;
 }
 </style>

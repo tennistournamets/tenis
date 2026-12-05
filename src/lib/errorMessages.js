@@ -23,6 +23,7 @@ const NAMESPACES = {
   'serverErrors.': 'serverErrors.',
   'ai.': 'ai.errors.',
   'rating.': 'playerRating.errors.',
+  'consolation.': 'consolation.errors.',
 }
 
 export const SERVER_ERRORS = [
