@@ -1,6 +1,7 @@
 // Round robin and groups + playoff helpers shared by the admin and public
 // views. Pure functions: the server owns seeding, guards and corrections.
 import { scoringError } from './tennisRules.js'
+import { structureMatches } from './consolation.js'
 
 /** Server codes of the round-robin / groups generators, then the scoring fallback. */
 export function groupsError(message, t) {
@@ -13,8 +14,11 @@ export function groupsError(message, t) {
  * rejection or reopening they no longer do: somebody has no match, or a
  * withdrawn participant still plays. Works for every format, because every
  * approved entry appears in the first stage (round robin, groups, round 1).
+ * Consolation matches are outside the structure and do not count. Mirrors
+ * tournament_roster_stale.
  */
-export function rosterMismatch(approvedEntries = [], matches = [], roster = null) {
+export function rosterMismatch(approvedEntries = [], allMatches = [], roster = null) {
+  const matches = structureMatches(allMatches)
   if (!matches.length) return { stale: false, missing: [], extra: [] }
   const approved = new Set(approvedEntries.map(entry => entry.id))
   // A points format keeps its field in format_config.roster: resting players

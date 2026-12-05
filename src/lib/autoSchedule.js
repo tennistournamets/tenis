@@ -31,7 +31,9 @@ const participants = match => [...sideEntryIds(match, 'a'), ...sideEntryIds(matc
 
 /**
  * Matches each match has to wait for: the feeders of its slots, all group
- * matches before a group playoff, the previous round in points formats.
+ * matches before a group playoff, the previous round in points formats. A
+ * consolation match has no feeders; its players' other matches still keep
+ * them apart (one match at a time, rest in between).
  */
 function dependencies(matches, format) {
   const deps = new Map(matches.map(m => [m.id, new Set()]))
@@ -42,7 +44,7 @@ function dependencies(matches, format) {
   }
   if (format === 'groups_playoff') {
     const group = matches.filter(m => m.stage === 'group').map(m => m.id)
-    for (const m of matches) if (m.stage !== 'group') for (const id of group) deps.get(m.id).add(id)
+    for (const m of matches) if (m.stage !== 'group' && m.stage !== 'consolation') for (const id of group) deps.get(m.id).add(id)
   }
   if (isPointsFormat(format)) {
     const byRound = new Map()
@@ -152,7 +154,9 @@ export function planSchedule({
     else toPlan.push(m)
   }
   const planSet = new Set(toPlan.map(m => m.id))
-  const sortKey = m => [Number(m.round_number) || 0, STAGE_RANK[m.stage] ?? 0, groupOrder.get(m.group_id) ?? 0, Number(m.match_number) || 0]
+  // Consolation matches (outside the bracket) wait for nothing but give way on
+  // every tie: the bracket keeps its pace and they fill the free court time.
+  const sortKey = m => [m.stage === 'consolation' ? 1 : 0, Number(m.round_number) || 0, STAGE_RANK[m.stage] ?? 0, groupOrder.get(m.group_id) ?? 0, Number(m.match_number) || 0]
   const before = (a, b) => {
     const ka = sortKey(a), kb = sortKey(b)
     for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i] < kb[i]

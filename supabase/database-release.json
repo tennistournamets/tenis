@@ -252,6 +252,24 @@
       "sha256": "c4180cae7d6dac61b1bbbe27370048aede63a40a63eb6c5279521f388419db92",
       "tenisAppliedVersion": "20261114191057",
       "tenisNote": "Applied 2026-12-04 with supabase db push --db-url (session pooler) after logical backup (tenis-public-20261204-2022-pre-latvian-locale.dump + migrations journal export); notify_locale and request_locale() accept lv."
+    },
+    {
+      "path": "supabase/migrations/20261205130759_double_elim_crossover_final_reset.sql",
+      "sha256": "26a8791822a1385750b7734c13cd7afae99c4bdb3f07cfe52b94d49f03306335",
+      "tenisAppliedVersion": "20261205130759",
+      "tenisNote": "Applied 2026-12-05 with supabase db push --db-url (session pooler) after logical backup (tenis-public-20261205-1850-pre-double-elim-parity.dump + migrations journal export); crossed lower-bracket drops (de_drop_xor) for new draws and the second grand final (format_config.double_gf_reset)."
+    },
+    {
+      "path": "supabase/migrations/20261205132520_store_draw_mode.sql",
+      "sha256": "7c94e4583526aef3301ff20997705fe3874912414a01ddd77dbb406a10a34eb1",
+      "tenisAppliedVersion": "20261205132520",
+      "tenisNote": "Applied 2026-12-05 in the same db push (same backup); generate_bracket stores format_config.draw_mode."
+    },
+    {
+      "path": "supabase/migrations/20261205134148_consolation_matches.sql",
+      "sha256": "ae7518a8e79f02e0391fa11abfcfef1212d81cd8c4c53dcaf24de5ec03750c8d",
+      "tenisAppliedVersion": "20261205134148",
+      "tenisNote": "Applied 2026-12-05 in the same db push (same backup); match_stage 'consolation', matches.label (check without BETWEEN), add/delete_consolation_match."
     }
   ],
   "baseline": {

@@ -8,6 +8,7 @@ import { useUnsavedChanges } from '../lib/unsavedChanges'
 import { sameForm } from '../lib/formDraft'
 import { saveMatchResult } from '../lib/saveMatchResult'
 import MatchStreamButton from './admin/MatchStreamButton.vue'
+import { consolationHeading, isConsolationMatch } from '../lib/consolation'
 
 const props = defineProps({
   matches: { type: Array, default: () => [] },
@@ -33,7 +34,8 @@ useUnsavedChanges(() => Object.keys(draft).some(id => !sameForm(draft[id], origi
 const scorable = computed(() =>
   [...props.matches, ...Object.values(draftMatches).filter(m => removed(m.id) && !sameForm(draft[m.id], original[m.id]))]
     .filter((m) => m.side_a_entry_id && m.side_b_entry_id)
-    .sort((a, b) => a.round_number - b.round_number || a.match_number - b.match_number),
+    // Consolation matches (outside the bracket) after the bracket, in the order they were added.
+    .sort((a, b) => isConsolationMatch(a) - isConsolationMatch(b) || a.round_number - b.round_number || a.match_number - b.match_number),
 )
 
 function fieldsFor(m) {
@@ -131,6 +133,7 @@ async function save(m) {
         {{ t('scoringFlow.conflict') }}
         <button class="btn btn--ghost btn--sm" @click="reloadResult(m)">{{ t('scoringFlow.reload') }}</button>
       </div>
+      <p v-if="isConsolationMatch(m)" class="fb-row__caption">{{ consolationHeading(m, t) }}</p>
       <span class="fb-row__team">{{ removed(m.id) ? m.labelA : name(m.side_a_entry_id) }}</span>
       <div class="fb-row__inputs">
         <input
@@ -236,6 +239,14 @@ async function save(m) {
   align-items: center;
   gap: 10px;
   padding: 12px;
+}
+.fb-row__caption {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 .fb-row__team {
   min-width: 0;

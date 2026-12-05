@@ -1,4 +1,5 @@
 import { POINTS_FORMATS } from './sportConfig.js'
+import { consolationHeading, isConsolationMatch } from './consolation.js'
 
 // Knockout rounds are named from the end: final, semifinal, quarterfinal,
 // then 1/8, 1/16, 1/32… Losers-bracket rounds do not halve the field, so they
@@ -42,6 +43,8 @@ export function tourName(roundNumber, t) {
 
 /** Round name for any match: knockout stages by distance to the final, tours and lower-bracket rounds by number. */
 export function matchRoundName(match, totals = {}, t) {
+  // A consolation match is outside the rounds: its caption names it.
+  if (isConsolationMatch(match)) return consolationHeading(match, t)
   const round = Number(match.round_number || 0)
   if (totals.pointsRounds) return t('bracket.roundN', { n: round })
   if (match.stage === 'group' || totals.roundRobin) return tourName(round, t)
@@ -57,7 +60,14 @@ export function matchRoundName(match, totals = {}, t) {
 export function bracketRoundName(stage, roundNumber, totalRounds, t) {
   if (stage === 'group') return tourName(roundNumber, t)
   if (stage === 'losers') return t('bracket.roundN', { n: roundNumber })
+  // Double elimination: the final, then "Final 2" when the second one is played.
+  if (stage === 'grand_final') return Number(roundNumber) > 1 ? t('bracket.finalReset') : t('bracket.final')
   return knockoutRoundName(roundNumber, totalRounds, t)
+}
+
+/** "Grand final", or "Grand final 2" for the second final ("if necessary") of a double elimination. */
+export function grandFinalLabel(match, t) {
+  return Number(match?.round_number) > 1 ? t('bracket.grandFinalReset') : t('mobile.matchStage.grand_final')
 }
 
 /**
@@ -68,7 +78,9 @@ export function bracketRoundName(stage, roundNumber, totalRounds, t) {
  * just "Semifinal" / "Tour 3".
  */
 export function matchStageRoundLabel(match, { totals = {}, hasLosers = false, groupNames = null } = {}, t) {
-  if (match.stage === 'grand_final' || match.stage === 'third_place') return t(`mobile.matchStage.${match.stage}`)
+  if (isConsolationMatch(match)) return consolationHeading(match, t)
+  if (match.stage === 'grand_final') return grandFinalLabel(match, t)
+  if (match.stage === 'third_place') return t('mobile.matchStage.third_place')
   const round = Number(match.round_number || 0)
   const letter = match.stage === 'group' ? groupNames?.[match.group_id] : null
   const base = letter ? `${t('mobile.matchStage.group')} ${letter}` : t(`mobile.matchStage.${match.stage || 'main'}`)
@@ -87,5 +99,5 @@ export function matchStageRoundLabel(match, { totals = {}, hasLosers = false, gr
 export function correctionMatchTitle(match, matches, t, { format = '', groupNames = null } = {}) {
   const rounds = { totals: matches?.length ? knockoutTotals(matches, format) : {}, hasLosers: Boolean(matches?.some(m => m.stage === 'losers')), groupNames }
   const label = matchStageRoundLabel(match, rounds, t)
-  return match.stage === 'grand_final' || match.stage === 'third_place' ? label : `${label} · №${match.match_number}`
+  return match.stage === 'grand_final' || match.stage === 'third_place' || isConsolationMatch(match) ? label : `${label} · №${match.match_number}`
 }

@@ -1,9 +1,11 @@
 // Who won the tournament, read from the canonical aggregate every format
 // writes (winner_entry_id on the deciding match, or the ranking computed by
 // get_standings for an all-play-all), plus the matches still to be played
-// when the organizer finishes the tournament.
+// when the organizer finishes the tournament. Consolation matches (outside
+// the bracket) decide nothing and never hold up finishing.
 import { correctionMatchTitle } from './roundLabels.js'
 import { isDynamicFormat, isPointsFormat } from './sportConfig.js'
+import { structureMatches } from './consolation.js'
 
 const KNOCKOUT_FORMATS = new Set(['single_elimination', 'double_elimination', 'groups_playoff'])
 const STAGE_ORDER = { group: 0, main: 1, winners: 2, losers: 3, third_place: 4, grand_final: 5 }
@@ -30,9 +32,9 @@ function needsPlaying(format, match) {
   return Boolean(match.side_a_entry_id && match.side_b_entry_id)
 }
 
-/** Matches that have not been played yet, in playing order. */
+/** Bracket, group or schedule matches that have not been played yet, in playing order. */
 export function unplayedMatches(format, matches = []) {
-  return matches
+  return structureMatches(matches)
     .filter(m => needsPlaying(format, m))
     .sort((a, b) => (STAGE_ORDER[a.stage] ?? 9) - (STAGE_ORDER[b.stage] ?? 9)
       || Number(a.round_number || 0) - Number(b.round_number || 0)
@@ -47,7 +49,8 @@ export function unplayedMatches(format, matches = []) {
  * no single champion. Points formats: the leader of the points table (a player
  * in Americano, Mexicano and King of the Court).
  */
-export function tournamentChampion({ format, status, matches = [], standings = [] } = {}) {
+export function tournamentChampion({ format, status, matches: all = [], standings = [] } = {}) {
+  const matches = structureMatches(all)
   if (KNOCKOUT_FORMATS.has(format)) {
     const final = finalMatch(format, matches)
     if (!final || !isFinished(final) || !final.winner_entry_id) return null

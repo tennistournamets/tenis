@@ -26,19 +26,20 @@ Web-application for organizing tournaments across multiple sports with live scor
 src/
   components/
     BracketBoard.vue          # Single-elim bracket visualization (tree via next_match_id)
-    BracketMatchCard.vue      # Individual match card (shows sets OR goals+penalties)
-    InfiniteCanvas.vue        # Zoom/pan canvas for bracket rendering
+    BracketMatchCard.vue      # Individual match card (shows sets OR goals+penalties; seed numbers from provide('bracketSeedNumbers'))
+    InfiniteCanvas.vue        # Zoom/pan canvas for bracket rendering; outside fullscreen its height follows the fitted bracket (lib/canvasView.js `fitTransform` freeHeight), so no empty bands after a fit
     SportPicker.vue           # Create wizard step 1 (sport cards)
     FormatPicker.vue          # Create wizard step 2 (format cards)
     StandingsTable.vue        # Round-robin / group standings table
     GroupStageBoard.vue       # Per-group standings + fixtures (groups_playoff)
-    DoubleElimBoard.vue       # Winners + losers + grand-final sections
+    DoubleElimBoard.vue       # Winners + losers + grand-final sections ("Final 2" column, or an "if necessary" note while it is not played)
     FootballScoreEditor.vue   # Goals + penalty result entry (goals sports)
     PointsRoundsBoard.vue     # Padel points formats: rounds → courts (2 v 2), score/live, resting players
     PointsStandingsTable.vue  # Padel points formats: player/pair points table (rest compensation, KotC court)
     ScoreEditor.vue           # Final set score editing (sets sports)
     LiveScoreViewerModal.vue  # Read-only live score display (spectator)
     LiveScoringModal.vue      # Point-by-point tennis scoring input (admin)
+    ConsolationMatches.vue    # "Consolation matches" block under the bracket/stage (admin + public, public only when there are some): BracketMatchCard per match with its caption, "+ Add match" (admin/ConsolationMatchModal: two entries, players already out first, optional caption) and delete of an unplayed one
     MatchStreamLink.vue       # "Watch" YouTube link of a match (every board + live viewer); admin/MatchStreamButton + admin/MatchStreamModal set it
     RegistrationForm.vue      # Public registration form (sport-aware labels; PlayerRatingFields rows when the organizer asks for ratings)
     LanguageSwitcher.vue      # RU/EN/LT/LV locale selector
@@ -69,6 +70,8 @@ src/
     platformUsers.js          # Users page: search/filter/sort over platform_users_overview().users
     useTennisScoring.js       # Tennis scoring composable (sets family; reused by padel)
     entryDisplay.js           # Entry/member name display helper
+    consolation.js            # Consolation matches (stage 'consolation'): split from the structure (`structureMatches` for boards/tables/champion/draw tools, `consolationMatches` for the block), titles from `matches.label`, availability/deletable mirrors of the RPCs, players already out (`eliminatedEntryIds`) for the add dialog
+    seedNumbers.js            # Seed numbers on bracket cards, the mobile match list and the public participants list (`visibleSeedNumbers`, provided by both tournament views as 'bracketSeedNumbers'): strict draw = every seed, tennis draw = top seeds, random = none, by `format_config.draw_mode`; older brackets without it are read back from the first round (`detectDrawMode`); group playoff shows every seed once its playoff exists; round robin, the group stage and the points formats none (consolation cards included)
     matchStream.js            # YouTube stream link of a match: normalize/validate (mirrors matches_stream_url_ck)
     shareLink.js              # Tournament link generation
     headerTitle.js            # Public header title ref
@@ -131,7 +134,7 @@ supabase/
 - **players** - global person records linked to auth.users (display_name, avatar_url, contact_hash)
 - **platform_admins** - super-admin user_ids; `is_platform_admin()` checks membership
 - **feature_flags** - platform-wide toggles (`key` PK, `enabled`, `description`, `updated_at/by`). Sports are gated by `sport.<enum>` keys; missing key = disabled. Seeded: tennis/padel on, football off (`on conflict do nothing`). Public read; write only super-admin.
-- **tournaments** - name, slug, **sport**, **format**, category (singles/doubles), status, `set_format` (nullable; sets sports only), `visibility` (public/link/private/password; `is_public` is derived from it by trigger and stays the RLS gate), doubles_pairing_mode, **format_config** jsonb, **scoring_config** jsonb, `created_by` (owner), `settings_revision` (CAS for settings writes), contacts + `publish_contact`, registration rules (`registration_capacity`, `capacity_public`, `registration_deadline`, `entry_fee_mode/minor/currency/unit`, `waitlist_enabled`), `schedule_config` jsonb (`min_rest_minutes`, `timezone`, `match_minutes`, `start_at`) + `schedule_published_at`, `access_password_hash`/`access_password_version` (never granted to API roles)
+- **tournaments** - name, slug, **sport**, **format**, category (singles/doubles), status, `set_format` (nullable; sets sports only), `visibility` (public/link/private/password; `is_public` is derived from it by trigger and stays the RLS gate), doubles_pairing_mode, **format_config** jsonb (incl. `draw_mode` of the last knockout draw, `double_gf_reset`, `advance_per_group`), **scoring_config** jsonb, `created_by` (owner), `settings_revision` (CAS for settings writes), contacts + `publish_contact`, registration rules (`registration_capacity`, `capacity_public`, `registration_deadline`, `entry_fee_mode/minor/currency/unit`, `waitlist_enabled`), `schedule_config` jsonb (`min_rest_minutes`, `timezone`, `match_minutes`, `start_at`) + `schedule_published_at`, `access_password_hash`/`access_password_version` (never granted to API roles)
 - **tournament_admins** - roles: owner, editor, counter (`counter` = "results only": live scoring plus final results/corrections/stop; no management). Writes only via RPC; ownership is granted/removed by owners only; the last owner is protected.
 - **tournament_admin_events** - journal of ownership transfers (admins read, nobody writes directly)
 - **entries** - registrations with approval status (pending/approved/rejected/waitlisted), seed_order. Capacity is enforced by triggers when an entry becomes approved (approved entries occupy seats; pick_random doubles count people).
@@ -140,7 +143,8 @@ supabase/
 - **entry_members** - individual member names (doubles = 2), optional `player_id`
 - **entry_member_ratings** - ratings a player gave at registration (`rating_type` tnl/lts for tennis, padel_level/tnl/padelution for padel; scales in `player_rating_valid()` and `src/lib/playerRatings.js`); closed to API roles, organizers read via `get_entry_ratings()`. `rating_value` = what the player gave, `organizer_value` = organizer's own (wins; set via `set_member_rating(member, type, value)`, null clears). "Seed by rating" in the Entries tab orders the field by one kind in the browser (`ratingSeedOrder`: pair = average, both rated > one > none, ties by lot, LTS lower is better) and saves it with `set_entry_seed_order`. Asked only when `tournaments.player_rating` is optional/required (default off). Pair forming/splitting moves member rows, so ratings follow the player. A rating change touches its entry's `updated_at` (trigger), so open admin pages get the `entries` Realtime signal and re-read ratings and contacts
 - **groups**, **group_entries** - group-stage buckets (round_robin uses none; groups_playoff uses both)
-- **matches** - canonical aggregate `side_a_score`/`side_b_score` (points total in points formats; partners in `side_a2_entry_id`/`side_b2_entry_id`) (+ `side_a_pens`/`side_b_pens` for football knockout); `stage` (main/group/winners/losers/grand_final/third_place); `group_id`; winner tree via `next_match_id`/`next_slot`; loser routing via `loser_next_match_id`/`loser_next_slot` (double-elim); unique on `(tournament_id, stage, round_number, match_number)`
+- **matches** - canonical aggregate `side_a_score`/`side_b_score` (points total in points formats; partners in `side_a2_entry_id`/`side_b2_entry_id`) (+ `side_a_pens`/`side_b_pens` for football knockout); `stage` (main/group/winners/losers/grand_final/third_place/consolation); `group_id`; winner tree via `next_match_id`/`next_slot`; loser routing via `loser_next_match_id`/`loser_next_slot` (double-elim); unique on `(tournament_id, stage, round_number, match_number)`
+  Consolation matches (stage `consolation`): extra matches outside the bracket the organizer adds during the tournament (usually between players already out, or a match for a place): round 1, `match_number` in the order added, no `next_match_id`/`loser_next_*`, optional caption `label` (≤ 60 chars, `matches_label_ck`). Scheduled, scored (manual + live), reminded and listed like any match; never read by standings, advancement, the champion, `bracket_versions` or the roster check. New enum values are compared as `stage::text` in SQL
   `stream_url` - YouTube broadcast link (https youtube.com / youtu.be only), set via `set_match_stream()`; changing only it keeps `score_revision`
 - **match_sets** - per-set game scores (tennis/padel only)
 - **bracket_versions** - bracket snapshots for undo
@@ -161,12 +165,14 @@ supabase/
 - Access: `add_tournament_admin_by_email()`/`remove_tournament_admin()` (owner rules), `transfer_tournament_ownership()`, `set_tournament_password()`, `tournament_access_mode()`, `unlock_tournament()` (returns `{ok, ...}`), `get_tournament_sync_state_with_token()`
 - `get_tournament_sync_state()` - one RLS-respecting snapshot for public and admin pages (tournament, registration state, entries, matches, sets, live, groups, courts, schedule, standings)
 - `generate_bracket()` / `rebuild_bracket()` - single-elimination; **dispatches to `generate_double_elim()`** when format is double_elimination
-  Draw modes (`draw_mode`): `auto-random` (everyone by lot, BYEs spread evenly), `manual` = strict seeding (`knockout_seeded_slots`: 1 v last, no lot), `seeded` = tennis draw (`knockout_tennis_slots`: `tennis_seed_count()` seeds 2/4/8/16 by draw size on ITF lines — 1 top, 2 bottom, 3-4 / 5-8 / 9-16 drawn into their sections — BYEs to seeds first, unseeded by lot; mirrored by `src/lib/drawSeeding.js`). The UI remembers the mode per tournament (`drawModePreference.js`) and shows who the seeds are and where the BYEs go
+  Draw modes (`draw_mode`): `auto-random` (everyone by lot, BYEs spread evenly), `manual` = strict seeding (`knockout_seeded_slots`: 1 v last, no lot), `seeded` = tennis draw (`knockout_tennis_slots`: `tennis_seed_count()` seeds 2/4/8/16 by draw size on ITF lines — 1 top, 2 bottom, 3-4 / 5-8 / 9-16 drawn into their sections — BYEs to seeds first, unseeded by lot; mirrored by `src/lib/drawSeeding.js`). The UI remembers the mode per tournament (`drawModePreference.js`) and shows who the seeds are and where the BYEs go. `generate_bracket` (so also `rebuild_bracket` and double elimination) stores the mode it used in `format_config.draw_mode` (written only when it changes); seed numbers follow it
 - `generate_single_elim(seeds, stage)` - seed-array tree builder (reused by group playoff)
 - `generate_round_robin()` / `generate_round_robin_matches()` - circle-method all-play-all
 - `generate_groups(count)` - snake-distribute into groups + per-group round-robin
 - `generate_group_playoff()` - cross-group seeding → knockout (stage `winners`)
-- `generate_double_elim(slots)` - winners+losers brackets + grand final for any field size: first-round slots come from the draw mode (`knockout_random_slots` / `knockout_seeded_slots` / `knockout_tennis_slots`, NULL = BYE); BYE matches are decided at once and lose their losers-bracket link, losers-bracket first-round matches fed by two BYEs are deleted, and `de_resolve_bye()` (called from `propagate_winner`) passes an entrant whose other slot nothing feeds. BYE places are fixed in a double-elimination layout (`drafts.byeFixedDoubleElim`); single grand final
+- `generate_double_elim(slots)` - winners+losers brackets + grand final for any field size: first-round slots come from the draw mode (`knockout_random_slots` / `knockout_seeded_slots` / `knockout_tennis_slots`, NULL = BYE); BYE matches are decided at once and lose their losers-bracket link, losers-bracket first-round matches fed by two BYEs are deleted, and `de_resolve_bye()` (called from `propagate_winner`) passes an entrant whose other slot nothing feeds. BYE places are fixed in a double-elimination layout (`drafts.byeFixedDoubleElim`). Upper round r ≥ 2 losers drop crossed: match m → losers match ((m−1) XOR `de_drop_xor(depth, r)`)+1 — PrintYourBrackets charts for draws ≤ 64 lines (18 with strict seeding = their 18-seeded chart), computed max-delay constants above; brackets drawn earlier keep their links
+- Second grand final "if necessary" (`format_config.double_gf_reset`, wizard default on for new double elimination, `set_double_elim_final_reset(id, enabled, revision)` before the start; older tournaments off): stage `grand_final` round 2, created by `de_sync_final_reset()` (from `propagate_winner` on the first final and from `reset_correction_descendants`) only while the first final went to the lower-bracket finalist (side B); the first final then links to it (winner → B, loser → A), so corrections reset it, and it is deleted with its schedule/live rows when that result goes away
+- Consolation matches: `add_consolation_match(tournament, side_a, side_b, label)` (owner/editor; two different approved entries; after the bracket/stage exists, not completed, not the padel points formats; raises `consolation.*`), `delete_consolation_match(match)` (owner/editor, only before it starts: no score, sets or active live; also after completion). Regenerating (`generate_bracket`/`rebuild_bracket`, `generate_round_robin`, `generate_groups`) keeps them while both players are still approved (`prune_consolation_matches`), and their results do not lock a redraw (`tournament_has_results` skips them); pair forming/splitting, a category change and "Reset bracket" delete every match, consolation ones included. Football: a consolation draw stands, an entered shootout decides it
 - `get_standings(tournament_id, group_id)` - computed standings (points→head-to-head→diff→score_for→name)
 - `update_match_sets()` - tennis/padel scoring; writes aggregate + propagates winner
 - `update_football_result(a_goals, b_goals, a_pens, b_pens)` - football scoring (draws/penalties) + propagate
@@ -201,14 +207,16 @@ Tables `tournaments`, `entries`, `matches`, `match_sets`, `tournament_admins`, `
 - **AI features:** `api/ai.js` calls DeepSeek with the server-only `DEEPSEEK_API_KEY` (never `VITE_*`) after `ai_begin_call()` runs as the user (their access token, no service key). The super-admin switches all AI (`ai`) or each feature (`ai.<feature>`) in `/admin/platform`; the UI checks `useAiFeature()` (`src/lib/aiFeatures.js`), the client calls `callAi()` (`src/lib/ai.js`), error codes `ai.*` translate via `src/i18n/ai.js`.
 - **Feature flags gate sports:** `SPORTS` in `sportConfig.js` is the full registry; `SportPicker` renders only `featureFlags.enabledSports`. Adding a sport = enum + `sportConfig` + i18n + flip its `sport.<x>` flag in `/admin/platform` (or seed row in schema.sql).
 - **Bracket vs standings:** single/double-elim & group playoff render bracket boards (tree via `next_match_id`); round_robin & group stage render `StandingsTable` + fixtures.
+- **Consolation matches are outside the structure:** both tournament views pass `bracketMatches` (`structureMatches()`) to boards, cross tables, the RR fixture list, bracket editing and AI posts, and `consolationMatches()` to the `ConsolationMatches` block; the schedule, score tab, mobile "Matches" list, live/result/stream/schedule modals and the auto schedule get every match (`tournamentChampion`, `rosterMismatch` filter internally). The auto schedule plans them without feeders, keeps their players' rest, and gives bracket matches the court on a tie.
 - **Tournaments accessed by slug** (public sharing).
 
 ### v1 limitations (documented)
-- Double-elim: single grand final (no bracket reset); BYE places cannot be rearranged.
+- Double-elim: BYE places cannot be rearranged; the second final ("if necessary") is not planned by the automatic schedule until it exists.
 - Schedule conflicts: without match durations a court/participant clash is detected only for identical fixed start times; minimum rest is a warning between start times. Automatic scheduling uses one duration for all matches and is recalculated only on request (no breaks, no per-stage durations).
 - Group playoff seeding tuned for `advance_per_group = 2`.
 - Standings head-to-head handles pairwise/group ties; circular ties fall through to goal difference.
 - Football live scoring not implemented (final result entry only).
+- Consolation matches: two entries and a caption only (no doubles pairing of individual players, no consolation bracket/draw); the finish dialog does not list unplayed ones; not in the padel points formats.
 - Manual slot editing only for single-elim.
 - Points formats: King of the Court needs a multiple of 4 players (≥ 8, no rests); Americano roster and courts are fixed at generation; no mixed Americano or "first to N"/timed matches; a dynamic-format result is locked once the next round exists (undo that round first).
 
@@ -217,9 +225,8 @@ Tables `tournaments`, `entries`, `matches`, `match_sets`, `tournament_admins`, `
 Planned/known gaps, roughly by priority. Not implemented yet.
 
 ### Formats & brackets
-- **Double-elim: bracket reset** — true grand final where LB champion must beat WB champion twice (`format_config.double_gf_reset` flag exists, unused).
-- **Losers-bracket anti-rematch seeding** — current drop mapping is structural; doesn't optimize to delay rematches.
-- **Third-place match** — for single-elim and group playoff (`format_config.third_place_match`, `stage='third_place'` reserved, not wired).
+- **Third-place match** — for single-elim and group playoff (`format_config.third_place_match`, `stage='third_place'` reserved, not wired). Until then a consolation match with a caption ("For 3rd place") covers it by hand, outside the bracket.
+- **Consolation draw** — an automatic consolation bracket for first-round losers (today consolation matches are added one by one).
 - **Group playoff**: seeding for `advance_per_group > 2`, best-third-place qualification, configurable knockout size.
 - **Manual slot editing** for double-elim / round-robin (currently single-elim only).
 

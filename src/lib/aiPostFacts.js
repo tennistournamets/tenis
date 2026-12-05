@@ -18,8 +18,9 @@ const played = match => match.status === 'finished' && match.side_a_entry_id && 
 /** The final of a knockout (the grand final in a double elimination), if the format has one. */
 export function finalMatch(tournament, matches = []) {
   if (isPointsFormat(tournament?.format) || tournament?.format === 'round_robin') return null
-  const grand = matches.find(match => match.stage === 'grand_final')
-  if (grand) return grand
+  // The deciding grand final: the second one ("if necessary") once it exists.
+  const grands = matches.filter(match => match.stage === 'grand_final')
+  if (grands.length) return grands.find(match => !match.next_match_id) || grands[grands.length - 1]
   const knockout = matches.filter(match => KNOCKOUT_FINAL_STAGES.includes(match.stage))
   if (!knockout.length) return null
   const last = Math.max(...knockout.map(match => match.round_number ?? 0))

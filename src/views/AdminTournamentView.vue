@@ -12,6 +12,9 @@ import MatchStreamModal from '../components/admin/MatchStreamModal.vue'
 import FootballScoreEditor from '../components/FootballScoreEditor.vue'
 import GroupStageBoard from '../components/GroupStageBoard.vue'
 import DoubleElimBoard from '../components/DoubleElimBoard.vue'
+import ConsolationMatches from '../components/ConsolationMatches.vue'
+import ConsolationMatchModal from '../components/admin/ConsolationMatchModal.vue'
+import { consolationAvailable, consolationMatches, structureMatches } from '../lib/consolation'
 import { scoringFamily, getSportConfig, isDynamicFormat, isIndividualFormat, isPointsFormat, pointsTarget } from '../lib/sportConfig'
 import PointsRoundsBoard from '../components/PointsRoundsBoard.vue'
 import PointsStandingsTable from '../components/PointsStandingsTable.vue'
@@ -63,6 +66,7 @@ import { supabase } from '../lib/supabase'
 import { createSnapshotRefresh, subscribeTournament } from '../lib/tournamentSync'
 import { readAdminTournamentSnapshot } from '../lib/tournamentRepository'
 import { indexEntries, groupSetsByMatch, indexLiveScores, buildGroupsView } from '../lib/tournamentProjections'
+import { storedDrawMode, visibleSeedNumbers } from '../lib/seedNumbers'
 import CopyTournamentLink from '../components/CopyTournamentLink.vue'
 import AppIcon from '../components/AppIcon.vue'
 import { useAuthStore } from '../stores/auth'
@@ -151,7 +155,7 @@ const embedModalOpen = ref(false)
 // "Post with AI" once there is something to tell: the results or a finished round.
 const aiPostsOn = useAiFeature('posts')
 const postModalOpen = ref(false)
-const canWritePost = computed(() => aiPostsOn() && postMoments({ tournament: tournament.value, matches: matches.value }, t).length > 0)
+const canWritePost = computed(() => aiPostsOn() && postMoments({ tournament: tournament.value, matches: bracketMatches.value }, t).length > 0)
 // 'created' | 'started': the moments when organizers send the link out.
 const shareMoment = ref(null)
 const sharesPublicly = computed(() => ['public', 'link', 'password'].includes(visibilityOf(tournament.value)))
@@ -463,6 +467,11 @@ provide('matchScheduleView', computed(() => ({
   courtsById: Object.fromEntries(courts.value.map(c => [c.id, c])),
   timeZone: timezoneOf(tournament.value),
   draftIds: new Set(draftDiff(schedule.value).changed),
+})))
+// Seed numbers on the bracket cards, the same ones spectators see.
+provide('bracketSeedNumbers', computed(() => visibleSeedNumbers({
+  format: tournament.value?.format, entries: entries.value, matches: matches.value,
+  drawMode: storedDrawMode(tournament.value?.format_config),
 })))
 function rebuildConfirmText(key) {
   return schedule.value.length ? `${t(key)} ${t('schedule.rebuildLosesSchedule')}` : t(key)
@@ -799,6 +808,30 @@ async function revertSchedule() {
 }
 
 const hasBracket = computed(() => matches.value.length > 0)
+// The bracket, groups or schedule the format built; consolation matches
+// (outside it) go to their own block, the schedule, the score tab and lists.
+const bracketMatches = computed(() => structureMatches(matches.value))
+const consolationList = computed(() => consolationMatches(matches.value))
+const canAddConsolation = computed(() => canManageTournament.value && consolationAvailable({
+  format: tournament.value?.format, status: tournament.value?.status, matches: matches.value,
+}))
+const showConsolation = computed(() => hasBracket.value && !isPointsFmt.value && (consolationList.value.length > 0 || canAddConsolation.value))
+const consolationModalOpen = ref(false)
+
+async function deleteConsolationMatch(match) {
+  if (actionLoading.value || !match?.id) return
+  const teams = `${sideLabel(match, 'a')} — ${sideLabel(match, 'b')}`
+  if (!(await confirmDialog(t('consolation.deleteConfirm', { teams }), { danger: true, confirmLabel: t('consolation.delete') }))) return
+  actionLoading.value = true
+  errorText.value = ''
+  try {
+    const { error } = await supabase.rpc('delete_consolation_match', { p_match_id: match.id })
+    if (error) throw error
+    await loadAll(true)
+  } catch (error) {
+    errorText.value = scoringError(error, t)
+  } finally { actionLoading.value = false }
+}
 // A draw made in another tab locks the seeding: the seed editor closes with it.
 watch(canSeed, can => { if (!can) seedEditing.value = false })
 const tournamentFormat = computed(() => tournament.value?.format || 'single_elimination')
@@ -845,7 +878,10 @@ const drawSeedingInfo = computed(() => {
 const bracketPlanText = computed(() => {
   const plan = bracketPlan(approvedEntries.value.length, tournamentFormat.value)
   if (plan.n < 2) return t('nextStep.entriesTooFew')
-  if (isDoubleElim.value) return t(plan.byes ? 'admin.bracketPlanDEByes' : 'admin.bracketPlanDE', pluralParams(plan, t, locale.value))
+  if (isDoubleElim.value) {
+    const text = t(plan.byes ? 'admin.bracketPlanDEByes' : 'admin.bracketPlanDE', pluralParams(plan, t, locale.value))
+    return tournament.value?.format_config?.double_gf_reset === true ? `${text} ${t('admin.bracketPlanDEReset')}` : text
+  }
   return t(plan.byes ? 'admin.bracketPlanByes' : 'admin.bracketPlanSE', pluralParams(plan, t, locale.value))
 })
 const slotsEditable = computed(() => canManageTournament.value && (arrangeMode.value || bracketEditing.value)
@@ -1355,18 +1391,18 @@ async function resetBracket() {
 }
 
 const displayMatches = computed(() =>
-  bracketEditing.value ? localMatches.value : matches.value
+  bracketEditing.value ? localMatches.value : bracketMatches.value
 )
 
 const bracketBaseline = ref([])
 const bracketHasChanges = computed(() => bracketEditing.value && !sameForm(
   localMatches.value.map(m => [m.id,m.side_a_entry_id,m.side_b_entry_id]),
   bracketBaseline.value.map(m => [m.id,m.side_a_entry_id,m.side_b_entry_id])))
-const bracketConflict = computed(() => bracketEditing.value && (isTournamentActive.value || isTournamentFinished.value || !sameForm(matchVersions(bracketBaseline.value),matchVersions(matches.value))))
+const bracketConflict = computed(() => bracketEditing.value && (isTournamentActive.value || isTournamentFinished.value || !sameForm(matchVersions(bracketBaseline.value),matchVersions(bracketMatches.value))))
 function startBracketEditing() {
   if (bracketEditing.value) return
-  bracketBaseline.value = cloneForm(matches.value)
-  localMatches.value = cloneForm(matches.value)
+  bracketBaseline.value = cloneForm(bracketMatches.value)
+  localMatches.value = cloneForm(bracketMatches.value)
   bracketEditing.value = true
 }
 async function cancelBracketEditing(force = false) {
@@ -2644,7 +2680,7 @@ onBeforeUnmount(() => {
             <h2 class="section-title">{{ t('standings.title') }}</h2>
             <RoundRobinStandings
               :rows="standings"
-              :matches="matches"
+              :matches="bracketMatches"
               :entries-map="entriesMap"
               :family="tournamentScoringFamily"
               :live-scores-by-match="liveScoresByMatch"
@@ -2656,7 +2692,7 @@ onBeforeUnmount(() => {
             <TournamentMatchList
               :format="tournament.format"
               :groups="groups"
-              :matches="matches"
+              :matches="bracketMatches"
               :entries-map="entriesMap"
               :sets-by-match="setsByMatch"
               :live-scores-by-match="liveScoresByMatch"
@@ -2844,6 +2880,7 @@ onBeforeUnmount(() => {
           <DoubleElimBoard
             v-if="isDoubleElim"
             :matches="displayMatches"
+            :final-reset="tournament?.format_config?.double_gf_reset === true"
             :sets-by-match="setsByMatch"
             :entries-map="entriesMap"
             :live-scores-by-match="liveScoresByMatch"
@@ -2894,6 +2931,24 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </section>
+        <ConsolationMatches
+          v-if="showConsolation && showAdminBracketOverview"
+          :matches="consolationList"
+          :sets-by-match="setsByMatch"
+          :entries-map="entriesMap"
+          :live-scores-by-match="liveScoresByMatch"
+          :can-manage="canManageTournament"
+          :can-add="canAddConsolation"
+          :can-live-score="canEditScores"
+          :can-stream="canLiveScoreRole"
+          :can-schedule="canManageTournament"
+          :busy="actionLoading"
+          @add="consolationModalOpen = true"
+          @delete="deleteConsolationMatch"
+          @view-live="openLiveScoring"
+          @edit-stream="openMatchStream"
+          @edit-schedule="openMatchSchedule"
+        />
       </div>
 
       </div>
@@ -3006,7 +3061,7 @@ onBeforeUnmount(() => {
             <h2 class="section-title">{{ t('standings.crossTable') }}</h2>
             <p class="muted">{{ t('standings.clickToScore') }}</p>
             <RoundRobinCrossTable
-              :matches="matches"
+              :matches="bracketMatches"
               :entries-map="entriesMap"
               :standings="standings"
               :family="tournamentScoringFamily"
@@ -3016,6 +3071,18 @@ onBeforeUnmount(() => {
               @view-live="openLiveScoring"
             />
           </section>
+
+          <ConsolationMatches
+            v-if="consolationList.length"
+            :matches="consolationList"
+            :sets-by-match="setsByMatch"
+            :entries-map="entriesMap"
+            :live-scores-by-match="liveScoresByMatch"
+            :can-live-score="canEditScores"
+            :can-stream="canLiveScoreRole"
+            @view-live="openLiveScoring"
+            @edit-stream="openMatchStream"
+          />
 
           <section v-if="standings.length" class="card stack stack--sm mt-4">
             <h2 class="section-title">{{ t('standings.title') }}</h2>
@@ -3209,6 +3276,14 @@ onBeforeUnmount(() => {
         @close="autoScheduleMode = ''"
         @saved="onAutoScheduled"
       />
+      <ConsolationMatchModal
+        v-if="consolationModalOpen && tournament"
+        :tournament="tournament"
+        :matches="matches"
+        :entries="entries"
+        @close="consolationModalOpen = false"
+        @saved="loadAll(true)"
+      />
       <MatchScheduleModal
         v-if="scheduleMatch && tournament"
         :match="scheduleMatch"
@@ -3238,7 +3313,7 @@ onBeforeUnmount(() => {
       <AiPostModal
         v-if="postModalOpen"
         :tournament="tournament"
-        :matches="matches"
+        :matches="bracketMatches"
         :entries-map="entriesMap"
         :sets="matchSets"
         :standings="standings"

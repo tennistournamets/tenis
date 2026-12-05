@@ -11,6 +11,7 @@ import { confirmDialog } from '../lib/confirmDialog'
 import TennisSetInputs from './TennisSetInputs.vue'
 import MatchStreamButton from './admin/MatchStreamButton.vue'
 import { knockoutTotals, matchRoundName, matchStageRoundLabel } from '../lib/roundLabels'
+import { consolationTitle } from '../lib/consolation'
 import { groupIndexOfRound, groupNamesById, roundInGroup } from '../lib/groupsFlow'
 import { scoreRows, buildSetPayload, scoringError, matchScoreCheck } from '../lib/tennisRules'
 
@@ -158,7 +159,7 @@ function matchStatus(match) {
   return canScore(match) ? 'ready' : 'pending'
 }
 
-const stageOrder = { main: 0, group: 1, winners: 2, losers: 3, grand_final: 4 }
+const stageOrder = { main: 0, group: 1, winners: 2, losers: 3, grand_final: 4, consolation: 8 }
 const matchesByRound = computed(() => {
   const map = new Map()
   for (const m of visibleMatches.value) {
@@ -182,6 +183,8 @@ const groupNames = computed(() => groupNamesById(props.groups))
 // "Semifinal", "Upper bracket · Final", "Lower bracket · Round 2",
 // "Grand final", "Group A · Tour 1", "Tour 3" (round robin), "Playoff · Final".
 function roundHeading(group) {
+  // Consolation matches (outside the bracket) share one heading; each card keeps its caption.
+  if (group.stage === 'consolation') return t('consolation.title')
   const match = { stage: group.stage, round_number: group.roundNumber, group_id: group.groupId }
   if (group.stage === 'winners' && props.format === 'groups_playoff') {
     return `${t('admin.playoff')} · ${matchRoundName(match, roundTotals.value, t)}`
@@ -322,6 +325,7 @@ async function save(match) {
               <span class="se-status__dot" aria-hidden="true" />
               {{ matchStatus(match) === 'live' ? t('live.live') : t(`scoringFlow.status${matchStatus(match).charAt(0).toUpperCase()}${matchStatus(match).slice(1)}`) }}
             </span>
+            <span v-if="match.stage === 'consolation'" class="se-card__caption">{{ consolationTitle(match, t) }}</span>
             <div class="se-card__tools">
               <button
                 v-if="canLiveScore && match.status !== 'finished' && canScore(match)"
@@ -446,6 +450,7 @@ async function save(match) {
 .se-card--finished { background: var(--surface); }
 .se-card--live { border-color: var(--accent); }
 .se-card__head { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+.se-card__caption { min-width: 0; font-size: 0.8125rem; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .se-status { display: inline-flex; align-items: center; gap: 6px; font-size: 0.8125rem; font-weight: 600; color: var(--muted); }
 .se-status__dot { width: 7px; height: 7px; border-radius: 50%; background: var(--disabled); }
 .se-status--ready { color: var(--warning-text); }

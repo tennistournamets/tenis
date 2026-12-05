@@ -57,6 +57,12 @@ const scheduleLine = computed(() => {
 })
 const scheduleIsDraft = computed(() => Boolean(scheduleView?.value?.draftIds?.has(props.match.id)))
 
+// Seed numbers (entry id → number) provided by the tournament views; empty when the
+// draw is not seeded. While any are shown every row keeps the column, so names line up.
+const seedNumbers = inject('bracketSeedNumbers', null)
+const showSeeds = computed(() => Boolean(seedNumbers?.value?.size))
+const seedOf = entryId => (entryId && seedNumbers?.value?.get(entryId)) || null
+
 const dragOverKey = ref(null)
 
 function memberLines(entryId, side) {
@@ -265,6 +271,9 @@ function selectSlot(event, side) {
       @keydown.enter="selectSlot($event, 'a')"
       @keydown.space="selectSlot($event, 'a')"
     >
+      <span v-if="showSeeds" class="match-card__seed" :title="seedOf(match.side_a_entry_id) ? t('bracket.seedTitle', { n: seedOf(match.side_a_entry_id) }) : undefined">
+        <template v-if="seedOf(match.side_a_entry_id)"><span class="sr-only">{{ t('bracket.seedTitle', { n: seedOf(match.side_a_entry_id) }) }}</span><span aria-hidden="true">{{ seedOf(match.side_a_entry_id) }}</span></template>
+      </span>
       <div v-if="isStacked(match.side_a_entry_id)" class="match-card__members">
         <span v-for="(n, i) in memberLines(match.side_a_entry_id, 'a')" :key="`a-${i}`" class="match-card__member">{{ n }}</span>
       </div>
@@ -286,6 +295,9 @@ function selectSlot(event, side) {
       @keydown.enter="selectSlot($event, 'b')"
       @keydown.space="selectSlot($event, 'b')"
     >
+      <span v-if="showSeeds" class="match-card__seed" :title="seedOf(match.side_b_entry_id) ? t('bracket.seedTitle', { n: seedOf(match.side_b_entry_id) }) : undefined">
+        <template v-if="seedOf(match.side_b_entry_id)"><span class="sr-only">{{ t('bracket.seedTitle', { n: seedOf(match.side_b_entry_id) }) }}</span><span aria-hidden="true">{{ seedOf(match.side_b_entry_id) }}</span></template>
+      </span>
       <div v-if="isStacked(match.side_b_entry_id)" class="match-card__members">
         <span v-for="(n, i) in memberLines(match.side_b_entry_id, 'b')" :key="`b-${i}`" class="match-card__member">{{ n }}</span>
       </div>
@@ -340,6 +352,20 @@ function selectSlot(event, side) {
 .match-card__meta--top { gap: 12px; }
 .match-card__stream-btn--set { color: #FF0033; }
 .match-card__schedule-btn--set { color: var(--primary); }
+/* Seed number before the name: a narrow column, blank for unseeded rows. */
+.match-card__seed {
+  flex-shrink: 0;
+  min-width: 1.125rem;
+  margin-right: -2px;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.match-card__row--winner .match-card__seed { color: var(--primary); }
 .match-card__unfinished {
   color: var(--muted);
   font-size: 0.75rem;

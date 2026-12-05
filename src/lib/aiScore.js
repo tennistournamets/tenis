@@ -95,10 +95,11 @@ export function scoreDraft(result, match, tournament) {
     return mismatch(draft, result)
   }
 
-  // Goals: a draw stands in a league or a group; a knockout draw needs a penalty winner.
-  const drawAllowed = tournament?.format === 'round_robin' || match.stage === 'group'
-  // Penalties only break a knockout draw; a league draw stays a draw.
-  const pens = score.a === score.b && !drawAllowed ? result.pens : null
+  // Goals: a draw stands in a league, a group or a consolation match; a knockout draw needs a penalty winner.
+  const consolation = match.stage === 'consolation'
+  const drawAllowed = tournament?.format === 'round_robin' || match.stage === 'group' || consolation
+  // Penalties only break a knockout draw (or, when given, a consolation draw); a league draw stays a draw.
+  const pens = score.a === score.b && (!drawAllowed || consolation) && result.pens ? result.pens : null
   const draft = {
     ...base,
     rpc: 'update_football_result',

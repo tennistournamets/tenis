@@ -4,8 +4,9 @@ import { useI18n } from 'vue-i18n'
 import { matchSideLabel } from '../../lib/entryDisplay'
 import { supabase } from '../../lib/supabase'
 import InfoTip from '../InfoTip.vue'
-import { knockoutTotals, matchRoundName } from '../../lib/roundLabels'
+import { grandFinalLabel, knockoutTotals, matchRoundName } from '../../lib/roundLabels'
 import { isByeMatch } from '../../lib/bracketDisplay'
+import { consolationHeading, consolationTitle, isConsolationMatch } from '../../lib/consolation'
 import { compareGroupMatches, groupNamesById, groupRoundLabel } from '../../lib/groupsFlow'
 import {
   blocksPublish, conflictText, draftDiff, mergeConflicts, queueOrderConflicts, formatScheduleTime, indexSchedule, scheduleDropAction, scheduleError,
@@ -46,7 +47,7 @@ const conflictsByMatch = computed(() => Object.fromEntries(allConflicts.value.ma
 // never stands in the way of publishing the rest of the draft.
 const publishBlocked = computed(() => conflicts.value.some(c => c.conflicts.some(blocksPublish)))
 const disabled = computed(() => props.busy || !props.canManage)
-const stageOrder = { group: 0, winners: 1, main: 1, losers: 2, grand_final: 3, third_place: 4 }
+const stageOrder = { group: 0, winners: 1, main: 1, losers: 2, grand_final: 3, third_place: 4, consolation: 5 }
 
 // Both players of a side in points formats (Americano…), the entry otherwise.
 const sideLabel = (match, side) => matchSideLabel(match, side, props.entriesMap, t('bracket.tbd'))
@@ -58,7 +59,10 @@ const roundTotals = computed(() => knockoutTotals(props.matches, props.tournamen
 const hasLosers = computed(() => props.matches.some(m => m.stage === 'losers'))
 const groupNames = computed(() => groupNamesById(props.groups))
 function roundLabel(match) {
-  if (match.stage === 'grand_final' || match.stage === 'third_place') return t(`mobile.matchStage.${match.stage}`)
+  // Consolation matches share one heading; each keeps its caption on the card.
+  if (isConsolationMatch(match)) return t('consolation.title')
+  if (match.stage === 'grand_final') return grandFinalLabel(match, t)
+  if (match.stage === 'third_place') return t('mobile.matchStage.third_place')
   // "Group A · Round 1": without the letter every group's tour shares one heading.
   if (match.stage === 'group') return groupRoundLabel(match, groupNames.value, t)
   const round = Number(match.round_number || 0)
@@ -67,6 +71,11 @@ function roundLabel(match) {
   const name = matchRoundName(match, roundTotals.value, t)
   const prefixed = match.stage === 'group' || match.stage === 'losers' || (match.stage === 'winners' && hasLosers.value)
   return prefixed ? `${base} · ${name}` : name
+}
+// The round chip on a card: the round on a court column, a consolation match's caption everywhere.
+function chipLabel(match) {
+  if (!isConsolationMatch(match)) return roundLabel(match)
+  return view.value === 'court' ? consolationHeading(match, t) : consolationTitle(match, t)
 }
 const summary = match => scheduleSummary(index.value.draft[match.id], { courtsById: courtsById.value, t, locale: locale.value, timeZone: timeZone.value })
 // Court columns are the only place an assignment can be expressed by pointing
@@ -497,7 +506,7 @@ onBeforeUnmount(() => { clearTimeout(conflictsTimer); conflictsVersion += 1 })
               @keydown.space.prevent="onCardActivate(match, group.key)"
             >
               <div class="sb-item__main">
-                <span v-if="view === 'court'" class="sb-item__round" :title="roundLabel(match)">{{ roundLabel(match) }}</span>
+                <span v-if="view === 'court' || isConsolationMatch(match)" class="sb-item__round" :title="chipLabel(match)">{{ chipLabel(match) }}</span>
                 <span class="sb-item__teams">
                   <span class="sb-item__team" :class="{ 'is-tbd': !match.side_a_entry_id }">{{ sideLabel(match, 'a') }}</span>
                   <span class="sb-item__vs" aria-hidden="true">vs</span>

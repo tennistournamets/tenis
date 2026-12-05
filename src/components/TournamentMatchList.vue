@@ -5,10 +5,11 @@ import { compareBySchedule, scheduleSummary } from '../lib/schedule'
 
 import { matchSideLabel } from '../lib/entryDisplay'
 import { formatSetScore } from '../lib/tennisRules'
-import { knockoutTotals, matchRoundName } from '../lib/roundLabels'
+import { grandFinalLabel, knockoutTotals, matchRoundName } from '../lib/roundLabels'
 import { pointLabel, scoreLine } from '../lib/useTennisScoring'
 import { compareGroupMatches, groupNamesById, groupRoundLabel } from '../lib/groupsFlow'
 import { matchStreamUrl } from '../lib/matchStream'
+import { consolationHeading, isConsolationMatch } from '../lib/consolation'
 import MatchStreamLink from './MatchStreamLink.vue'
 import MatchStreamButton from './admin/MatchStreamButton.vue'
 
@@ -44,7 +45,17 @@ function scheduleLine(match) {
 }
 const scheduleIsDraft = match => Boolean(scheduleView?.value?.draftIds?.has(match.id))
 
-const stageOrder = { group: 0, winners: 1, main: 1, losers: 2, grand_final: 3, third_place: 4 }
+// Seed numbers (entry id → number) from the tournament view, the same ones the bracket
+// cards show: knockout matches only (group fixtures and pair formats have no draw lines).
+const seedNumbers = inject('bracketSeedNumbers', null)
+const KNOCKOUT_FORMATS = new Set(['single_elimination', 'double_elimination', 'groups_playoff'])
+function seedOf(match, side) {
+  if (!seedNumbers?.value?.size || !KNOCKOUT_FORMATS.has(props.format) || match.stage === 'group') return null
+  const entryId = side === 'a' ? match.side_a_entry_id : match.side_b_entry_id
+  return (entryId && seedNumbers.value.get(entryId)) || null
+}
+
+const stageOrder = { group: 0, winners: 1, main: 1, losers: 2, grand_final: 3, third_place: 4, consolation: 5 }
 
 // One entry per side, or both players of a points-format match (Americano…).
 const sideLabel = (match, side) => matchSideLabel(match, side, props.entriesMap, t('bracket.tbd'))
@@ -55,6 +66,12 @@ const liveLine = state => (isPointsState(state) ? t('pointsFormat.liveTarget', {
 const livePoints = state => (isPointsState(state)
   ? `${state.points?.a ?? 0} : ${state.points?.b ?? 0}`
   : `${pointLabel(state, 'a')} : ${pointLabel(state, 'b')}`)
+
+// Two empty slots (TBD — TBD) have no winner: null === null is not a win.
+function isWinner(match, side) {
+  const entryId = side === 'a' ? match.side_a_entry_id : match.side_b_entry_id
+  return Boolean(entryId && match.winner_entry_id) && match.winner_entry_id === entryId
+}
 
 function isLive(match) {
   return props.liveScoresByMatch[match.id]?.status === 'active'
@@ -80,15 +97,19 @@ const groupNames = computed(() => groupNamesById(props.groups))
 
 const roundTotals = computed(() => knockoutTotals(props.matches, props.format))
 function roundLabel(match) {
-  if (match.stage === 'grand_final') return t('mobile.matchStage.grand_final')
+  if (match.stage === 'grand_final') return grandFinalLabel(match, t)
   if (match.stage === 'third_place') return t('mobile.matchStage.third_place')
   const round = Number(match.round_number || 0)
   return round ? matchRoundName(match, roundTotals.value, t) : stageLabel(match.stage)
 }
 function matchHeading(match) {
+  // Outside the bracket: "Consolation match · For 5th place".
+  if (isConsolationMatch(match)) return consolationHeading(match, t)
   if (match.stage === 'group') return groupRoundLabel(match, groupNames.value, t)
   // An all-play-all has tours, not a "bracket" stage.
   if (props.format === 'round_robin') return roundLabel(match)
+  // "Grand final 2" already names its stage.
+  if (match.stage === 'grand_final') return grandFinalLabel(match, t)
   const round = roundLabel(match)
   const stage = stageLabel(match.stage)
   return round !== stage ? `${stage} · ${round}` : stage
@@ -211,9 +232,13 @@ const visibleMatches = computed(() => {
         </p>
 
         <div class="mobile-match__teams">
-          <strong :class="{ 'mobile-match__winner': match.winner_entry_id === match.side_a_entry_id }">{{ sideLabel(match, 'a') }}</strong>
+          <strong :class="{ 'mobile-match__winner': isWinner(match, 'a') }">
+            <span v-if="seedOf(match, 'a')" class="mobile-match__seed" :title="t('bracket.seedTitle', { n: seedOf(match, 'a') })"><span class="sr-only">{{ t('bracket.seedTitle', { n: seedOf(match, 'a') }) }}</span><span aria-hidden="true">{{ seedOf(match, 'a') }}</span></span>{{ sideLabel(match, 'a') }}
+          </strong>
           <span aria-hidden="true">—</span>
-          <strong :class="{ 'mobile-match__winner': match.winner_entry_id === match.side_b_entry_id }">{{ sideLabel(match, 'b') }}</strong>
+          <strong :class="{ 'mobile-match__winner': isWinner(match, 'b') }">
+            <span v-if="seedOf(match, 'b')" class="mobile-match__seed" :title="t('bracket.seedTitle', { n: seedOf(match, 'b') })"><span class="sr-only">{{ t('bracket.seedTitle', { n: seedOf(match, 'b') }) }}</span><span aria-hidden="true">{{ seedOf(match, 'b') }}</span></span>{{ sideLabel(match, 'b') }}
+          </strong>
         </div>
 
         <div v-if="isLive(match)" class="mobile-match__score mobile-match__score--live">
@@ -291,6 +316,9 @@ const visibleMatches = computed(() => {
 .mobile-match__teams strong { min-width: 0; overflow-wrap: anywhere; font-size: .98rem; line-height: 1.32; }
 .mobile-match__teams strong:last-child { text-align: right; }
 .mobile-match__winner { color: var(--primary); }
+/* Seed number before the name, as on the bracket cards. */
+.mobile-match__seed { margin-right: 6px; color: var(--muted); font-family: var(--font-mono); font-size: .75rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mobile-match__winner .mobile-match__seed { color: var(--primary); }
 .mobile-match__score { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 9px 11px; border-radius: 10px; color: var(--text-muted); background: var(--surface-row); font-size: .86rem; }
 .mobile-match__score strong { color: var(--text); font-size: .95rem; }
 .mobile-match__score--live { color: #b91c1c; background: rgb(239 68 68 / 8%); }

@@ -28,12 +28,15 @@ import { supabase } from '../lib/supabase'
 import { createSnapshotRefresh, subscribeTournament, subscribeRefreshTriggers } from '../lib/tournamentSync'
 import { createPublicTournamentReader, probeTournamentAccess, readProtectedTournamentSnapshot } from '../lib/tournamentRepository'
 import { indexEntries, groupSetsByMatch, indexLiveScores, buildGroupsView } from '../lib/tournamentProjections'
+import { seedingOrder, storedDrawMode, visibleSeedNumbers } from '../lib/seedNumbers'
 import { registrationDisplayState, closedReasonKey } from '../lib/registrationRules'
 import { currentPlatform, hasVenue, venueRouteLinks } from '../lib/venue'
 import { effectiveSchedule, timezoneOf } from '../lib/schedule'
 import { clearAccessToken, isAccessExpiredError, readAccessToken, setRobotsMeta, storeAccessToken, visibilityOf } from '../lib/access'
 import { displayStatus, statusBadgeClass, statusText } from '../lib/tournamentStatus'
 import TournamentChampion from '../components/TournamentChampion.vue'
+import ConsolationMatches from '../components/ConsolationMatches.vue'
+import { consolationMatches, structureMatches } from '../lib/consolation'
 import { applyTournamentHead, clearTournamentHead, scheduleSpan, tournamentImageUrl, tournamentJsonLd } from '../lib/seo'
 import { siteOrigin } from '../lib/siteOrigin'
 import { provideSponsorship } from '../lib/sponsorship'
@@ -111,6 +114,10 @@ const playoffMatches = computed(() =>
 const groupsView = computed(() =>
   buildGroupsView(groups.value, matches.value, groupStandings.value),
 )
+// The bracket boards and tables show the structure; consolation matches
+// (outside it) get their own block under it and stay in the match list.
+const bracketMatches = computed(() => structureMatches(matches.value))
+const consolationList = computed(() => consolationMatches(matches.value))
 const matchSets = ref([])
 const liveScores = ref([])
 const selectedLiveMatchId = ref(null)
@@ -134,6 +141,15 @@ const entriesMap = computed(() => indexEntries(entries.value))
 const approvedEntries = computed(() => entries.value.filter((entry) => entry.status === 'approved'))
 /** Shown only after organizer approval; register_entry creates `pending` rows in `entries`. */
 const pendingEntries = computed(() => entries.value.filter((entry) => entry.status === 'pending'))
+// Seed numbers when the draw is seeded (strict: every seed, tennis: the top seeds),
+// on the bracket cards and in the participants list, which then follows the seeding.
+const seedNumbers = computed(() => visibleSeedNumbers({
+  format: tournament.value?.format, entries: entries.value, matches: matches.value,
+  drawMode: storedDrawMode(tournament.value?.format_config),
+}))
+provide('bracketSeedNumbers', seedNumbers)
+const participantRows = computed(() => (seedNumbers.value.size ? seedingOrder(approvedEntries.value) : approvedEntries.value)
+  .map((entry) => ({ entry, seed: seedNumbers.value.get(entry.id) || null })))
 
 const setsByMatch = computed(() => groupSetsByMatch(matchSets.value))
 const liveScoresByMatch = computed(() => indexLiveScores(liveScores.value))
@@ -749,7 +765,10 @@ onBeforeUnmount(() => {
       >
         <h3 class="section-title">{{ t('tournament.participants') }}</h3>
         <div v-if="approvedEntries.length" class="participant-list">
-          <div v-for="entry in approvedEntries" :key="entry.id" class="participant-item">
+          <div v-for="{ entry, seed } in participantRows" :key="entry.id" class="participant-item">
+            <span v-if="seedNumbers.size" class="participant-seed" :title="seed ? t('bracket.seedTitle', { n: seed }) : undefined">
+              <template v-if="seed"><span class="sr-only">{{ t('bracket.seedTitle', { n: seed }) }}</span><span aria-hidden="true">{{ seed }}</span></template>
+            </span>
             <strong>{{ entry.display_name }}</strong>
             <span class="badge badge--success">{{ t('tournament.approved') }}</span>
           </div>
@@ -806,7 +825,7 @@ onBeforeUnmount(() => {
           </div>
           <div v-if="matches.length" class="card rr-cross-card" style="margin-top: var(--space-4)">
             <h3 class="section-title">{{ t('standings.crossTable') }}</h3>
-            <RoundRobinCrossTable :matches="matches" :entries-map="entriesMap" :standings="standings" :family="sportCfg.scoringFamily" :live-scores-by-match="liveScoresByMatch" @view-live="openPublicLive" />
+            <RoundRobinCrossTable :matches="bracketMatches" :entries-map="entriesMap" :standings="standings" :family="sportCfg.scoringFamily" :live-scores-by-match="liveScoresByMatch" @view-live="openPublicLive" />
           </div>
         </template>
         <template v-else-if="isGroupsPlayoff">
@@ -814,11 +833,19 @@ onBeforeUnmount(() => {
           <div v-if="playoffMatches.length" class="card" style="margin-top: var(--space-4)"><h3 class="section-title">{{ t('admin.playoff') }}</h3><BracketBoard :matches="playoffMatches" :sets-by-match="setsByMatch" :entries-map="entriesMap" :live-scores-by-match="liveScoresByMatch" @view-live="openPublicLive" /></div>
         </template>
         <div v-else-if="isDoubleElim" class="card">
-          <DoubleElimBoard :matches="matches" :sets-by-match="setsByMatch" :entries-map="entriesMap" :live-scores-by-match="liveScoresByMatch" @view-live="openPublicLive" />
+          <DoubleElimBoard :matches="bracketMatches" :final-reset="tournament?.format_config?.double_gf_reset === true" :sets-by-match="setsByMatch" :entries-map="entriesMap" :live-scores-by-match="liveScoresByMatch" @view-live="openPublicLive" />
         </div>
         <div v-else class="card">
-          <BracketBoard :matches="matches" :sets-by-match="setsByMatch" :entries-map="entriesMap" :live-scores-by-match="liveScoresByMatch" @view-live="openPublicLive" />
+          <BracketBoard :matches="bracketMatches" :sets-by-match="setsByMatch" :entries-map="entriesMap" :live-scores-by-match="liveScoresByMatch" @view-live="openPublicLive" />
         </div>
+        <ConsolationMatches
+          v-if="mobileSurface !== 'matches' && consolationList.length"
+          :matches="consolationList"
+          :sets-by-match="setsByMatch"
+          :entries-map="entriesMap"
+          :live-scores-by-match="liveScoresByMatch"
+          @view-live="openPublicLive"
+        />
         </div>
       </template>
 
@@ -841,7 +868,7 @@ onBeforeUnmount(() => {
         <div v-if="matches.length" class="card rr-cross-card" style="margin-top: var(--space-4)">
           <h3 class="section-title">{{ t('standings.crossTable') }}</h3>
           <RoundRobinCrossTable
-            :matches="matches"
+            :matches="bracketMatches"
             :entries-map="entriesMap"
             :standings="standings"
             :family="sportCfg.scoringFamily"
@@ -853,7 +880,7 @@ onBeforeUnmount(() => {
         <div v-if="matches.length" class="card" style="margin-top: var(--space-4)">
           <TournamentMatchList
             :format="tournament?.format"
-            :matches="matches"
+            :matches="bracketMatches"
             :groups="groups"
             :sets-by-match="setsByMatch"
             :entries-map="entriesMap"
@@ -883,7 +910,8 @@ onBeforeUnmount(() => {
       <div v-else-if="isDoubleElim" class="card">
         <h3 class="section-title">{{ t('tournament.bracket') }}</h3>
         <DoubleElimBoard
-          :matches="matches"
+          :matches="bracketMatches"
+          :final-reset="tournament?.format_config?.double_gf_reset === true"
           :sets-by-match="setsByMatch"
           :entries-map="entriesMap"
           :live-scores-by-match="liveScoresByMatch"
@@ -894,13 +922,21 @@ onBeforeUnmount(() => {
       <div v-else class="card">
         <h3 class="section-title">{{ t('tournament.bracket') }}</h3>
         <BracketBoard
-          :matches="matches"
+          :matches="bracketMatches"
           :sets-by-match="setsByMatch"
           :entries-map="entriesMap"
           :live-scores-by-match="liveScoresByMatch"
           @view-live="openPublicLive"
         />
       </div>
+      <ConsolationMatches
+        v-if="!isNarrowLayout && !isPointsFmt && consolationList.length"
+        :matches="consolationList"
+        :sets-by-match="setsByMatch"
+        :entries-map="entriesMap"
+        :live-scores-by-match="liveScoresByMatch"
+        @view-live="openPublicLive"
+      />
       </div>
 
       <SponsorBannerSlot v-if="!embed" :items="bannerItems('bottom')" placement="bottom" :campaign="tournament.slug" />
@@ -967,6 +1003,16 @@ onBeforeUnmount(() => {
 .participant-item { flex-wrap: wrap; gap: 8px 12px; }
 .participant-item strong { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
 .participant-item .badge { flex-shrink: 0; }
+.participant-seed {
+  flex-shrink: 0;
+  min-width: 1.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
 
 .pub-hero {
   display: flex;
